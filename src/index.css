@@ -1,14 +1,18 @@
 :root {
-  --ink: #1c3550;
-  --forest: #173f68;
-  --muted: #687c90;
-  --mint: #e7f0f7;
-  --paper: #f3f6f9;
-  --line: #d9e3ec;
-  --accent-blue: #176da8;
-  --accent-blue-dark: #105480;
-  --gold: #d9b968;
-  --gold-dark: #96752f;
+  --ink: #174751;
+  --forest: #126d75;
+  --muted: #65878e;
+  --mint: #ddf7f4;
+  --paper: #f0fbfa;
+  --line: #cbe8e6;
+  --accent-blue: #19aabc;
+  --accent-blue-dark: #087f90;
+  --gold: #ffd166;
+  --gold-dark: #ad7410;
+  --pop-coral: #ff718b;
+  --pop-lemon: #f5bf42;
+  --pop-mint: #45b995;
+  --pop-sky: #43b9d1;
   --serif: 'Shippori Mincho', 'Yu Mincho', serif;
   --sans: 'Zen Kaku Gothic New', 'Yu Gothic', sans-serif;
   --mono: 'DM Mono', Consolas, monospace;

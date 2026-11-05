@@ -3,7 +3,7 @@
 .app-shell {
   min-height: 100vh;
   color: var(--ink);
-  background: linear-gradient(180deg, #dceffd 0, #eff7fd 245px, #f5f8fb 560px);
+  background: linear-gradient(180deg, #c9f1ee 0, #e4f8f6 245px, #f2fbfa 560px);
 }
 
 .topbar {
@@ -46,7 +46,7 @@
   margin: -62px auto 0;
   background:
     linear-gradient(170deg, transparent 42%, rgba(255, 255, 255, 0.22) 42.5%, transparent 43.5%),
-    linear-gradient(180deg, #b9def6 0%, #d8edfc 63%, #eaf5fd 100%);
+    linear-gradient(180deg, #9fe2e4 0%, #c9f1ee 63%, #e4f8f6 100%);
 }
 
 .sky-banner::before,
@@ -113,7 +113,7 @@
   z-index: 2;
   top: 64px;
   right: 34px;
-  color: #176da8;
+  color: var(--accent-blue-dark);
   transform: rotate(-12deg);
 }
 
@@ -400,6 +400,28 @@
   color: #596f85;
   font-size: 10px;
   cursor: pointer;
+  --genre-color: var(--accent-blue);
+  --genre-tint: #e1f7f5;
+}
+
+.genre-choice:nth-child(2) {
+  --genre-color: var(--pop-coral);
+  --genre-tint: #fff0f3;
+}
+
+.genre-choice:nth-child(3) {
+  --genre-color: var(--pop-mint);
+  --genre-tint: #e7f8f1;
+}
+
+.genre-choice:nth-child(4) {
+  --genre-color: var(--pop-sky);
+  --genre-tint: #e7f8fc;
+}
+
+.genre-choice:nth-child(5) {
+  --genre-color: var(--pop-lemon);
+  --genre-tint: #fff7dc;
 }
 
 .genre-icon {
@@ -407,22 +429,22 @@
   width: 40px;
   height: 40px;
   place-items: center;
-  border: 1px solid #d5e2ed;
+  border: 1px solid var(--genre-tint);
   border-radius: 50%;
-  background: #edf5fb;
-  color: var(--accent-blue);
+  background: var(--genre-tint);
+  color: var(--genre-color);
   transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 
 .genre-choice:hover .genre-icon,
 .genre-choice.selected .genre-icon {
-  border-color: var(--accent-blue);
-  background: var(--accent-blue);
+  border-color: var(--genre-color);
+  background: var(--genre-color);
   color: white;
 }
 
 .genre-choice.selected {
-  color: #234d70;
+  color: var(--ink);
   font-weight: 700;
 }
 
@@ -1530,7 +1552,9 @@ select:focus-visible {
   }
 
   .mobile-tab.active {
-    color: #26739c;
+    border-radius: 8px;
+    background: var(--mint);
+    color: var(--accent-blue-dark);
     font-weight: 700;
   }
 }
