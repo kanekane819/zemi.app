@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, Check, Compass, ExternalLink, Heart, Landmark, Leaf, MapPin, Plane, Search, SlidersHorizontal, Sparkles, Timer, Trash2, UserRound, UtensilsCrossed, Waves } from 'lucide-react'
+import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, Check, Compass, ExternalLink, Heart, ImagePlus, Landmark, Leaf, ListPlus, MapPin, Pencil, Plane, Plus, Save, Search, SlidersHorizontal, Sparkles, Timer, Trash2, UserRound, UtensilsCrossed, Waves, X } from 'lucide-react'
 import './App.css'
 
 type CityId = 'yamaguchi' | 'mine' | 'nagato' | 'shimonoseki'
 type Genre = '歴史・文化' | '自然' | '温泉' | 'グルメ'
-type View = 'discover' | 'favorites' | 'mypage'
+type View = 'discover' | 'favorites' | 'mypage' | 'manage'
 type AppScreen = { view: View; searchSubmitted: boolean; selectedId: string | null }
 
 function readAppScreen(value: unknown): AppScreen | null {
@@ -12,9 +12,9 @@ function readAppScreen(value: unknown): AppScreen | null {
 
   const screen = value.yamaguchiPlusOne
   if (typeof screen !== 'object' || screen === null || !('view' in screen) || !('searchSubmitted' in screen) || !('selectedId' in screen)) return null
-  if (screen.view !== 'discover' && screen.view !== 'favorites' && screen.view !== 'mypage') return null
+  if (screen.view !== 'discover' && screen.view !== 'favorites' && screen.view !== 'mypage' && screen.view !== 'manage') return null
   if (typeof screen.searchSubmitted !== 'boolean') return null
-  if (screen.selectedId !== null && (typeof screen.selectedId !== 'string' || !spots.some((spot) => spot.id === screen.selectedId))) return null
+  if (screen.selectedId !== null && typeof screen.selectedId !== 'string') return null
 
   return { view: screen.view, searchSubmitted: screen.searchSubmitted, selectedId: screen.selectedId }
 }
@@ -55,7 +55,7 @@ const cityNames: Record<CityId, string> = {
   shimonoseki: '下関市',
 }
 
-const spots: Spot[] = [
+const defaultSpots: Spot[] = [
   {
     id: 'rurikoji', name: '瑠璃光寺 五重塔', city: 'yamaguchi', cityName: '山口市', genre: '歴史・文化', stayMinutes: 60,
     summary: '香山公園に佇む、山口を代表する歴史的な風景。静かな境内をゆっくり歩くひとときを。', keywords: ['寺院', '歴史', '景色', 'ドライブ', '散歩'],
@@ -109,8 +109,38 @@ const spots: Spot[] = [
 
 const genres: Array<Genre | '指定なし'> = ['指定なし', '歴史・文化', '自然', '温泉', 'グルメ']
 const durationOptions = [15, 30, 60, 120, 240]
+const spotStorageKey = 'yamaguchi-plus-one:spots'
 const favoriteStorageKey = 'yamaguchi-plus-one:favorites'
 const visitStorageKey = 'yamaguchi-plus-one:visits'
+
+function readSpots(): Spot[] {
+  try {
+    const stored = window.localStorage.getItem(spotStorageKey)
+    if (!stored) return defaultSpots
+
+    const parsed: unknown = JSON.parse(stored)
+    if (!Array.isArray(parsed)) return defaultSpots
+
+    return parsed.filter((value): value is Spot => {
+      if (typeof value !== 'object' || value === null) return false
+      const spot = value as Record<string, unknown>
+      return typeof spot.id === 'string'
+        && typeof spot.name === 'string'
+        && typeof spot.city === 'string' && spot.city in cityNames
+        && typeof spot.cityName === 'string'
+        && typeof spot.genre === 'string' && genres.includes(spot.genre as Genre)
+        && typeof spot.stayMinutes === 'number'
+        && typeof spot.summary === 'string'
+        && Array.isArray(spot.keywords) && spot.keywords.every((keyword) => typeof keyword === 'string')
+        && typeof spot.localPick === 'boolean'
+        && Array.isArray(spot.pairIds) && spot.pairIds.every((id) => typeof id === 'string')
+        && typeof spot.image === 'string'
+        && typeof spot.imageTone === 'string'
+    })
+  } catch {
+    return defaultSpots
+  }
+}
 
 function readFavorites(): string[] {
   try {
@@ -148,6 +178,45 @@ function mapUrl(spot: Spot) {
   return `https://www.google.com/maps/dir/?api=1&destination=${query}`
 }
 
+type SpotDraft = {
+  name: string
+  city: CityId
+  genre: Genre
+  stayMinutes: number
+  summary: string
+  keywords: string
+  openingHours: string
+  closedDays: string
+  price: string
+  address: string
+  infoSource: string
+  image: string
+}
+
+async function compressSpotPhoto(file: File): Promise<string> {
+  const bitmap = await createImageBitmap(file)
+  const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('画像を読み込めませんでした')
+  context.fillStyle = '#ffffff'
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  bitmap.close()
+
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.78))
+  if (!blob) throw new Error('画像を変換できませんでした')
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('画像を読み込めませんでした'))
+    reader.onerror = () => reject(reader.error ?? new Error('画像を読み込めませんでした'))
+    reader.readAsDataURL(blob)
+  })
+}
+
 function App() {
   const [origin, setOrigin] = useState('山口宇部空港')
   const [city, setCity] = useState<CityId>('yamaguchi')
@@ -158,6 +227,8 @@ function App() {
   const [keywordQuery, setKeywordQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [showMorePairs, setShowMorePairs] = useState(false)
+  const [spots, setSpots] = useState<Spot[]>(readSpots)
+  const [spotStorageError, setSpotStorageError] = useState(false)
   const [favorites, setFavorites] = useState<string[]>(readFavorites)
   const [visitRecords, setVisitRecords] = useState<VisitRecord[]>(readVisitRecords)
   const [initialScreen] = useState<AppScreen>(() => ({ view, searchSubmitted, selectedId }))
@@ -261,6 +332,39 @@ function App() {
     setDuration((current) => durationOptions.find((option) => option > current) ?? 240)
   }
 
+  function saveSpot(spot: Spot): boolean {
+    const updatedSpots = spots.some((item) => item.id === spot.id)
+      ? spots.map((item) => item.id === spot.id ? spot : item)
+      : [spot, ...spots]
+    try {
+      window.localStorage.setItem(spotStorageKey, JSON.stringify(updatedSpots))
+      setSpotStorageError(false)
+      setSpots(updatedSpots)
+      return true
+    } catch {
+      setSpotStorageError(true)
+      return false
+    }
+  }
+
+  function deleteSpot(spotId: string): boolean {
+    const updatedSpots = spots
+      .filter((spot) => spot.id !== spotId)
+      .map((spot) => ({ ...spot, pairIds: spot.pairIds.filter((id) => id !== spotId) }))
+    try {
+      window.localStorage.setItem(spotStorageKey, JSON.stringify(updatedSpots))
+      setSpotStorageError(false)
+      setSpots(updatedSpots)
+    } catch {
+      setSpotStorageError(true)
+      return false
+    }
+    setFavorites((current) => current.filter((id) => id !== spotId))
+    setVisitRecords((current) => current.filter((record) => record.spotId !== spotId))
+    setSelectedId((current) => current === spotId ? null : current)
+    return true
+  }
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -275,7 +379,7 @@ function App() {
           <button className={view === 'favorites' ? 'nav-button active' : 'nav-button'} onClick={() => { setView('favorites'); setSelectedId(null) }}>
             <Heart size={17} /> お気に入り <span className="nav-count">{favorites.length}</span>
           </button>
-          <button className={view === 'mypage' ? 'nav-button active' : 'nav-button'} onClick={() => { setView('mypage'); setSelectedId(null) }}>
+          <button className={view === 'mypage' || view === 'manage' ? 'nav-button active' : 'nav-button'} onClick={() => { setView('mypage'); setSelectedId(null) }}>
             <UserRound size={17} /> マイページ
           </button>
         </nav>
@@ -357,8 +461,8 @@ function App() {
         <section className="content-panel" aria-live="polite">
           <div className={view === 'mypage' ? 'section-heading my-page-heading' : 'section-heading'}>
             <div>
-              <p className="eyebrow muted-eyebrow">{view === 'favorites' ? 'SAVED PLACES' : view === 'mypage' ? 'MY PAGE' : 'YOUR NEXT STOP'}</p>
-              <h2>{selectedSpot ? 'スポット詳細' : view === 'favorites' ? 'お気に入り' : view === 'mypage' ? 'マイページ' : searchSubmitted ? '検索結果' : `${cityNames[city]}のおすすめ`}</h2>
+              <p className="eyebrow muted-eyebrow">{view === 'favorites' ? 'SAVED PLACES' : view === 'mypage' ? 'MY PAGE' : view === 'manage' ? 'SPOT LIBRARY' : 'YOUR NEXT STOP'}</p>
+              <h2>{selectedSpot ? 'スポット詳細' : view === 'favorites' ? 'お気に入り' : view === 'mypage' ? 'マイページ' : view === 'manage' ? 'スポット管理' : searchSubmitted ? '検索結果' : `${cityNames[city]}のおすすめ`}</h2>
             </div>
             {selectedSpot ? (
               <button className="text-button back-button" onClick={() => window.history.back()}><ArrowLeft size={16} /> 一覧に戻る</button>
@@ -367,7 +471,7 @@ function App() {
                 <span className="result-count">{visibleSpots.length}<span> SPOTS</span></span>
                 <button className="change-conditions" onClick={() => setSearchSubmitted(false)}><SlidersHorizontal size={16} /> 条件を変更</button>
               </div>
-            ) : view !== 'mypage' && (
+            ) : view !== 'mypage' && view !== 'manage' && (
               <span className="result-count">{visibleSpots.length}<span> SPOTS</span></span>
             )}
           </div>
@@ -385,7 +489,15 @@ function App() {
             </div>
           )}
 
-          {view === 'mypage' ? (
+          {view === 'manage' ? (
+            <SpotManager
+              spots={spots}
+              storageError={spotStorageError}
+              onSaveSpot={saveSpot}
+              onDeleteSpot={deleteSpot}
+              onBack={() => setView('mypage')}
+            />
+          ) : view === 'mypage' ? (
             <MyPageView
               origin={origin}
               cityName={cityNames[city]}
@@ -393,6 +505,8 @@ function App() {
               genre={genre}
               favoriteCount={favorites.length}
               onOpenFavorites={() => setView('favorites')}
+              onOpenSpotManager={() => { setView('manage'); setSelectedId(null) }}
+              spots={spots}
               visitRecords={visitRecords}
               onOpenSpot={(spotId) => { setView('discover'); setSearchSubmitted(true); openSpot(spotId) }}
               onRemoveVisit={toggleVisitRecord}
@@ -484,7 +598,7 @@ function App() {
         <button className={view === 'discover' && !searchSubmitted ? 'mobile-tab active' : 'mobile-tab'} onClick={() => { setView('discover'); setSearchSubmitted(false); setSelectedId(null) }}>
           <Search size={19} /> キーワード検索
         </button>
-        <button className={view === 'mypage' ? 'mobile-tab active' : 'mobile-tab'} onClick={() => { setView('mypage'); setSelectedId(null) }}>
+        <button className={view === 'mypage' || view === 'manage' ? 'mobile-tab active' : 'mobile-tab'} onClick={() => { setView('mypage'); setSelectedId(null) }}>
           <UserRound size={19} /> マイページ
         </button>
       </nav>
@@ -492,7 +606,7 @@ function App() {
   )
 }
 
-function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFavorites, visitRecords, onOpenSpot, onRemoveVisit }: { origin: string; cityName: string; duration: number; genre: Genre | '指定なし'; favoriteCount: number; onOpenFavorites: () => void; visitRecords: VisitRecord[]; onOpenSpot: (spotId: string) => void; onRemoveVisit: (spotId: string) => void }) {
+function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFavorites, onOpenSpotManager, spots, visitRecords, onOpenSpot, onRemoveVisit }: { origin: string; cityName: string; duration: number; genre: Genre | '指定なし'; favoriteCount: number; onOpenFavorites: () => void; onOpenSpotManager: () => void; spots: Spot[]; visitRecords: VisitRecord[]; onOpenSpot: (spotId: string) => void; onRemoveVisit: (spotId: string) => void }) {
   const durationLabel = duration < 60 ? `${duration}分ほど` : `${duration / 60}時間ほど`
 
   return (
@@ -510,6 +624,13 @@ function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFa
         <span className="my-page-link-icon"><Heart size={19} /></span>
         <span className="my-page-link-copy"><strong>お気に入りスポット</strong><small>保存した場所を一覧で見る</small></span>
         <span className="my-page-favorite-count">{favoriteCount}</span>
+        <ArrowRight size={17} />
+      </button>
+
+      <button className="my-page-link" onClick={onOpenSpotManager}>
+        <span className="my-page-link-icon"><ListPlus size={19} /></span>
+        <span className="my-page-link-copy"><strong>スポット管理</strong><small>スポットの追加・編集・削除</small></span>
+        <span className="my-page-favorite-count">{spots.length}</span>
         <ArrowRight size={17} />
       </button>
 
@@ -557,6 +678,238 @@ function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFa
       </section>
 
       <p className="my-page-note">旅行記録とお気に入りはこのブラウザー内に保存されます。アカウント登録や端末間の同期には対応していません。</p>
+    </div>
+  )
+}
+
+function emptySpotDraft(): SpotDraft {
+  return {
+    name: '',
+    city: 'yamaguchi',
+    genre: 'グルメ',
+    stayMinutes: 60,
+    summary: '',
+    keywords: '',
+    openingHours: '',
+    closedDays: '',
+    price: '',
+    address: '',
+    infoSource: '',
+    image: '',
+  }
+}
+
+function spotToDraft(spot: Spot): SpotDraft {
+  return {
+    name: spot.name,
+    city: spot.city,
+    genre: spot.genre,
+    stayMinutes: spot.stayMinutes,
+    summary: spot.summary,
+    keywords: spot.keywords.join(', '),
+    openingHours: spot.openingHours ?? '',
+    closedDays: spot.closedDays ?? '',
+    price: spot.price ?? '',
+    address: spot.address ?? '',
+    infoSource: spot.infoSource ?? '',
+    image: spot.image,
+  }
+}
+
+function SpotManager({ spots, storageError, onSaveSpot, onDeleteSpot, onBack }: { spots: Spot[]; storageError: boolean; onSaveSpot: (spot: Spot) => boolean; onDeleteSpot: (spotId: string) => boolean; onBack: () => void }) {
+  const [form, setForm] = useState<{ id: string | null; draft: SpotDraft } | null>(null)
+  const [notice, setNotice] = useState('')
+
+  function updateDraft<Key extends keyof SpotDraft>(key: Key, value: SpotDraft[Key]) {
+    setForm((current) => current ? { ...current, draft: { ...current.draft, [key]: value } } : current)
+  }
+
+  function startNew() {
+    setNotice('')
+    setForm({ id: null, draft: emptySpotDraft() })
+  }
+
+  function startEdit(spot: Spot) {
+    setNotice('')
+    setForm({ id: spot.id, draft: spotToDraft(spot) })
+  }
+
+  function saveDraft(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!form) return
+
+    const { draft, id } = form
+    const image = draft.image.trim()
+    if (image && !/^https?:\/\//i.test(image) && !/^data:image\/(jpeg|png|webp);base64,/i.test(image)) {
+      setNotice('写真URLはhttps://またはhttp://から始まるURLを入力してください。')
+      return
+    }
+
+    const existing = id ? spots.find((spot) => spot.id === id) : undefined
+    const imageTone = draft.genre === 'グルメ' ? 'yellow' : draft.genre === '温泉' ? 'coral' : draft.genre === '自然' ? 'green' : 'blue'
+    const saved = onSaveSpot({
+      id: id ?? `custom-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      name: draft.name.trim(),
+      city: draft.city,
+      cityName: cityNames[draft.city],
+      genre: draft.genre,
+      stayMinutes: draft.stayMinutes,
+      summary: draft.summary.trim(),
+      keywords: draft.keywords.split(/[\n,、]/).map((keyword) => keyword.trim()).filter(Boolean),
+      openingHours: draft.openingHours.trim() || undefined,
+      closedDays: draft.closedDays.trim() || undefined,
+      price: draft.price.trim() || undefined,
+      address: draft.address.trim() || undefined,
+      infoSource: draft.infoSource.trim() || undefined,
+      localPick: existing?.localPick ?? false,
+      pairIds: existing?.pairIds ?? [],
+      image,
+      imageTone: existing?.imageTone ?? imageTone,
+    })
+    if (!saved) {
+      setNotice('保存できませんでした。写真を小さくするか、ブラウザーの空き容量を確保してください。')
+      return
+    }
+    setNotice('スポットを保存しました。')
+    setForm(null)
+  }
+
+  async function handlePhotoUpload(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    if (!file) return
+
+    try {
+      updateDraft('image', await compressSpotPhoto(file))
+      setNotice('写真を読み込みました。保存するとこのブラウザーに保存されます。')
+    } catch {
+      setNotice('写真を読み込めませんでした。JPG・PNG・WebP形式をお試しください。')
+    } finally {
+      input.value = ''
+    }
+  }
+
+  function removeSpot(spot: Spot) {
+    if (!window.confirm(`「${spot.name}」を削除しますか？このブラウザーのスポット一覧から削除されます。`)) return
+    if (!onDeleteSpot(spot.id)) {
+      setNotice('削除を保存できませんでした。ブラウザーの空き容量を確認してください。')
+      return
+    }
+    setNotice('スポットを削除しました。')
+    if (form?.id === spot.id) setForm(null)
+  }
+
+  return (
+    <div className="spot-manager">
+      <div className="manager-toolbar">
+        <p>{spots.length}件のスポット <span>このブラウザーで管理</span></p>
+        <div className="manager-toolbar-actions">
+          <button className="manager-back-button" type="button" onClick={onBack}><ArrowLeft size={16} /> マイページ</button>
+          <button className="manager-add-button" type="button" onClick={startNew}><Plus size={17} /> 追加</button>
+        </div>
+      </div>
+      {storageError && <p className="manager-notice is-error" role="alert">保存容量が不足しているため変更を保存できません。写真を小さくするか、不要なスポットを削除してください。</p>}
+      {notice && <p className="manager-notice" role="status">{notice}</p>}
+
+      {form && (
+        <form className="spot-editor" onSubmit={saveDraft}>
+          <div className="spot-editor-heading">
+            <h3>{form.id ? 'スポットを編集' : 'スポットを追加'}</h3>
+            <button className="manager-icon-button" type="button" aria-label="編集を閉じる" title="閉じる" onClick={() => setForm(null)}><X size={18} /></button>
+          </div>
+          <div className="spot-editor-fields">
+            <label className="spot-editor-field">
+              <span>スポット名</span>
+              <input required maxLength={80} value={form.draft.name} onChange={(event) => updateDraft('name', event.target.value)} />
+            </label>
+            <label className="spot-editor-field">
+              <span>エリア</span>
+              <select value={form.draft.city} onChange={(event) => updateDraft('city', event.target.value as CityId)}>
+                {Object.entries(cityNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </label>
+            <label className="spot-editor-field">
+              <span>ジャンル</span>
+              <select value={form.draft.genre} onChange={(event) => updateDraft('genre', event.target.value as Genre)}>
+                {genres.filter((genre): genre is Genre => genre !== '指定なし').map((genre) => <option key={genre} value={genre}>{genre}</option>)}
+              </select>
+            </label>
+            <label className="spot-editor-field">
+              <span>滞在目安（分）</span>
+              <input type="number" min="1" max="1440" required value={form.draft.stayMinutes} onChange={(event) => updateDraft('stayMinutes', Number(event.target.value))} />
+            </label>
+            <label className="spot-editor-field is-wide">
+              <span>紹介文</span>
+              <textarea required rows={3} maxLength={300} value={form.draft.summary} onChange={(event) => updateDraft('summary', event.target.value)} />
+            </label>
+            <label className="spot-editor-field is-wide">
+              <span>検索キーワード <small>カンマ区切り</small></span>
+              <input value={form.draft.keywords} onChange={(event) => updateDraft('keywords', event.target.value)} placeholder="例：カフェ、海、ドライブ" />
+            </label>
+            <label className="spot-editor-field">
+              <span>営業時間</span>
+              <input value={form.draft.openingHours} onChange={(event) => updateDraft('openingHours', event.target.value)} />
+            </label>
+            <label className="spot-editor-field">
+              <span>休業日</span>
+              <input value={form.draft.closedDays} onChange={(event) => updateDraft('closedDays', event.target.value)} />
+            </label>
+            <label className="spot-editor-field">
+              <span>料金・予算</span>
+              <input value={form.draft.price} onChange={(event) => updateDraft('price', event.target.value)} />
+            </label>
+            <label className="spot-editor-field">
+              <span>情報元</span>
+              <input value={form.draft.infoSource} onChange={(event) => updateDraft('infoSource', event.target.value)} />
+            </label>
+            <label className="spot-editor-field is-wide">
+              <span>住所</span>
+              <input value={form.draft.address} onChange={(event) => updateDraft('address', event.target.value)} />
+            </label>
+            <div className="spot-editor-field is-wide">
+              <label htmlFor="spot-image-url"><span>写真URL</span></label>
+              <input id="spot-image-url" type="text" inputMode="url" value={form.draft.image.startsWith('data:image/') ? '' : form.draft.image} onChange={(event) => updateDraft('image', event.target.value)} placeholder="https://..." />
+              <label className="spot-upload-button">
+                <ImagePlus size={17} /> 写真を選択
+                <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoUpload} />
+              </label>
+              {form.draft.image ? (
+                <img className="spot-editor-preview" src={form.draft.image} alt="スポット写真のプレビュー" onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
+              ) : (
+                <div className="spot-editor-placeholder"><ImagePlus size={22} /> 写真を追加</div>
+              )}
+            </div>
+          </div>
+          <div className="spot-editor-actions">
+            <button className="manager-cancel-button" type="button" onClick={() => setForm(null)}>キャンセル</button>
+            <button className="manager-save-button" type="submit"><Save size={16} /> 保存</button>
+          </div>
+        </form>
+      )}
+
+      <div className="managed-spots-list">
+        {spots.length ? spots.map((spot) => (
+          <article className="managed-spot" key={spot.id}>
+            {spot.image ? (
+              <img className={`managed-spot-image image-tone-${spot.imageTone}`} src={spot.image} alt="" onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
+            ) : (
+              <span className={`managed-spot-image image-tone-${spot.imageTone}`}><ImagePlus size={20} /></span>
+            )}
+            <div className="managed-spot-copy">
+              <strong>{spot.name}</strong>
+              <small>{spot.cityName} ・ {spot.genre} ・ 約{spot.stayMinutes}分</small>
+              <span>{spot.summary}</span>
+            </div>
+            <div className="managed-spot-actions">
+              <button className="manager-icon-button" type="button" aria-label={`${spot.name}を編集`} title="編集" onClick={() => startEdit(spot)}><Pencil size={17} /></button>
+              <button className="manager-icon-button is-delete" type="button" aria-label={`${spot.name}を削除`} title="削除" onClick={() => removeSpot(spot)}><Trash2 size={17} /></button>
+            </div>
+          </article>
+        )) : (
+          <p className="manager-empty">スポットはまだありません。「追加」から登録できます。</p>
+        )}
+      </div>
+      <p className="manager-storage-note">スポット情報と写真はこのブラウザー内に保存されます。ほかの端末には同期されません。</p>
     </div>
   )
 }
