@@ -1,5 +1,5 @@
 import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, Check, Compass, ExternalLink, Heart, ImagePlus, Landmark, Leaf, ListPlus, MapPin, Pencil, Plane, Plus, Save, Search, SlidersHorizontal, Sparkles, Timer, Trash2, UserRound, UtensilsCrossed, Waves, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronRight, Compass, ExternalLink, Heart, ImagePlus, Landmark, Leaf, ListPlus, MapPin, Pencil, Plane, Plus, Save, Search, SlidersHorizontal, Sparkles, Timer, Trash2, UserRound, UtensilsCrossed, Waves, X } from 'lucide-react'
 import './App.css'
 
 type CityId = 'yamaguchi' | 'mine' | 'nagato' | 'shimonoseki'
@@ -40,6 +40,7 @@ type Spot = {
   localPick: boolean
   pairIds: string[]
   image: string
+  gallery?: string[]
   imageTone: string
 }
 
@@ -135,6 +136,7 @@ function readSpots(): Spot[] {
         && typeof spot.localPick === 'boolean'
         && Array.isArray(spot.pairIds) && spot.pairIds.every((id) => typeof id === 'string')
         && typeof spot.image === 'string'
+        && (spot.gallery === undefined || (Array.isArray(spot.gallery) && spot.gallery.every((photo) => typeof photo === 'string')))
         && typeof spot.imageTone === 'string'
     })
   } catch {
@@ -191,6 +193,8 @@ type SpotDraft = {
   address: string
   infoSource: string
   image: string
+  gallery: string[]
+  galleryUrl: string
 }
 
 async function compressSpotPhoto(file: File): Promise<string> {
@@ -226,6 +230,8 @@ function App() {
   const [searchSubmitted, setSearchSubmitted] = useState(false)
   const [keywordQuery, setKeywordQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(0)
+  const swipeStartX = useRef<number | null>(null)
   const [showMorePairs, setShowMorePairs] = useState(false)
   const [spots, setSpots] = useState<Spot[]>(readSpots)
   const [spotStorageError, setSpotStorageError] = useState(false)
@@ -247,6 +253,7 @@ function App() {
       setView(previousScreen.view)
       setSearchSubmitted(previousScreen.searchSubmitted)
       setSelectedId(previousScreen.selectedId)
+      setSelectedPhotoIndex(0)
       setShowMorePairs(false)
     }
 
@@ -274,6 +281,8 @@ function App() {
   }, [visitRecords])
 
   const selectedSpot = spots.find((spot) => spot.id === selectedId) ?? null
+  const selectedPhotos = selectedSpot ? [selectedSpot.image, ...(selectedSpot.gallery ?? [])].filter(Boolean) : []
+  const displayedPhoto = selectedPhotos[selectedPhotoIndex] ?? selectedPhotos[0] ?? ''
 
   const normalizedKeywordQuery = keywordQuery.trim().toLowerCase()
   const keywordTerms = normalizedKeywordQuery ? normalizedKeywordQuery.split(/\s+/).filter(Boolean) : []
@@ -325,7 +334,13 @@ function App() {
 
   function openSpot(spotId: string) {
     setSelectedId(spotId)
+    setSelectedPhotoIndex(0)
     setShowMorePairs(false)
+  }
+
+  function changeSpotPhoto(direction: number) {
+    if (selectedPhotos.length < 2) return
+    setSelectedPhotoIndex((current) => (current + direction + selectedPhotos.length) % selectedPhotos.length)
   }
 
   function extendTime() {
@@ -513,13 +528,40 @@ function App() {
             />
           ) : selectedSpot ? (
             <article className="detail-view">
-              <div className={`detail-image image-tone-${selectedSpot.imageTone}`}>
-                <img src={selectedSpot.image} alt={`${selectedSpot.name}のイメージ写真`} onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
+              <div
+                className={`detail-image image-tone-${selectedSpot.imageTone}`}
+                onTouchStart={(event) => { swipeStartX.current = event.changedTouches[0]?.clientX ?? null }}
+                onTouchEnd={(event) => {
+                  const endX = event.changedTouches[0]?.clientX
+                  if (swipeStartX.current !== null && endX !== undefined) {
+                    const distance = endX - swipeStartX.current
+                    if (Math.abs(distance) > 40) changeSpotPhoto(distance < 0 ? 1 : -1)
+                  }
+                  swipeStartX.current = null
+                }}
+              >
+                <img src={displayedPhoto} alt={`${selectedSpot.name}の写真 ${selectedPhotoIndex + 1}`} onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
                 <span className="image-label">イメージ写真</span>
+                {selectedPhotos.length > 1 && (
+                  <>
+                    <button className="gallery-arrow gallery-previous" type="button" aria-label="前の写真" onClick={() => changeSpotPhoto(-1)}><ChevronLeft size={20} /></button>
+                    <button className="gallery-arrow gallery-next" type="button" aria-label="次の写真" onClick={() => changeSpotPhoto(1)}><ChevronRight size={20} /></button>
+                    <span className="gallery-count">{selectedPhotoIndex + 1} / {selectedPhotos.length}</span>
+                  </>
+                )}
                 <button className={favorites.includes(selectedSpot.id) ? 'favorite-button is-favorite' : 'favorite-button'} aria-label={favorites.includes(selectedSpot.id) ? 'お気に入りを解除' : 'お気に入りに追加'} title={favorites.includes(selectedSpot.id) ? 'お気に入りを解除' : 'お気に入りに追加'} onClick={() => toggleFavorite(selectedSpot.id)}>
                   <Heart size={19} fill={favorites.includes(selectedSpot.id) ? 'currentColor' : 'none'} />
                 </button>
               </div>
+              {selectedPhotos.length > 1 && (
+                <div className="detail-gallery-thumbnails" aria-label="写真一覧">
+                  {selectedPhotos.map((photo, index) => (
+                    <button className={index === selectedPhotoIndex ? 'gallery-thumbnail active' : 'gallery-thumbnail'} type="button" key={`${selectedSpot.id}-photo-${index}`} aria-label={`写真 ${index + 1} を表示`} aria-pressed={index === selectedPhotoIndex} onClick={() => setSelectedPhotoIndex(index)}>
+                      <img src={photo} alt="" onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="detail-copy">
                 <div className="spot-meta"><span>{selectedSpot.cityName}</span><span>{selectedSpot.genre}</span><span><Timer size={14} /> 約{selectedSpot.stayMinutes}分</span></div>
                 <h3>{selectedSpot.name}</h3>
@@ -696,6 +738,8 @@ function emptySpotDraft(): SpotDraft {
     address: '',
     infoSource: '',
     image: '',
+    gallery: [],
+    galleryUrl: '',
   }
 }
 
@@ -713,6 +757,8 @@ function spotToDraft(spot: Spot): SpotDraft {
     address: spot.address ?? '',
     infoSource: spot.infoSource ?? '',
     image: spot.image,
+    gallery: spot.gallery ?? [],
+    galleryUrl: '',
   }
 }
 
@@ -744,6 +790,10 @@ function SpotManager({ spots, storageError, onSaveSpot, onDeleteSpot, onBack }: 
       setNotice('写真URLはhttps://またはhttp://から始まるURLを入力してください。')
       return
     }
+      if (draft.gallery.some((photo) => !/^https?:\/\//i.test(photo) && !/^data:image\/(jpeg|png|webp);base64,/i.test(photo))) {
+        setNotice('追加写真は有効な画像URLを確認してください。')
+        return
+      }
 
     const existing = id ? spots.find((spot) => spot.id === id) : undefined
     const imageTone = draft.genre === 'グルメ' ? 'yellow' : draft.genre === '温泉' ? 'coral' : draft.genre === '自然' ? 'green' : 'blue'
@@ -764,6 +814,7 @@ function SpotManager({ spots, storageError, onSaveSpot, onDeleteSpot, onBack }: 
       localPick: existing?.localPick ?? false,
       pairIds: existing?.pairIds ?? [],
       image,
+      gallery: [...new Set(draft.gallery.filter((photo) => photo && photo !== image))],
       imageTone: existing?.imageTone ?? imageTone,
     })
     if (!saved) {
@@ -787,6 +838,48 @@ function SpotManager({ spots, storageError, onSaveSpot, onDeleteSpot, onBack }: 
     } finally {
       input.value = ''
     }
+  }
+
+  async function handleGalleryUpload(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget
+    const files = Array.from(input.files ?? [])
+    if (!files.length) return
+
+    try {
+      const photos = await Promise.all(files.map(compressSpotPhoto))
+      setForm((current) => current ? { ...current, draft: { ...current.draft, gallery: [...new Set([...current.draft.gallery, ...photos])] } } : current)
+      setNotice(`${photos.length}枚の写真を追加しました。保存するとこのブラウザーに保存されます。`)
+    } catch {
+      setNotice('写真を読み込めませんでした。JPG・PNG・WebP形式をお試しください。')
+    } finally {
+      input.value = ''
+    }
+  }
+
+  function addGalleryUrl() {
+    if (!form) return
+    const url = form.draft.galleryUrl.trim()
+    if (!url) return
+    if (!/^https?:\/\//i.test(url)) {
+      setNotice('追加写真URLはhttps://またはhttp://から始まるURLを入力してください。')
+      return
+    }
+    setForm((current) => current ? { ...current, draft: { ...current.draft, gallery: [...new Set([...current.draft.gallery, url])], galleryUrl: '' } } : current)
+    setNotice('追加写真を登録しました。保存すると反映されます。')
+  }
+
+  function makeGalleryPhotoPrimary(index: number) {
+    setForm((current) => {
+      if (!current) return current
+      const nextGallery = [...current.draft.gallery]
+      const [promoted] = nextGallery.splice(index, 1)
+      if (current.draft.image && current.draft.image !== promoted) nextGallery.unshift(current.draft.image)
+      return { ...current, draft: { ...current.draft, image: promoted, gallery: nextGallery } }
+    })
+  }
+
+  function removeGalleryPhoto(index: number) {
+    setForm((current) => current ? { ...current, draft: { ...current.draft, gallery: current.draft.gallery.filter((_, photoIndex) => photoIndex !== index) } } : current)
   }
 
   function removeSpot(spot: Spot) {
@@ -867,16 +960,39 @@ function SpotManager({ spots, storageError, onSaveSpot, onDeleteSpot, onBack }: 
               <input value={form.draft.address} onChange={(event) => updateDraft('address', event.target.value)} />
             </label>
             <div className="spot-editor-field is-wide">
-              <label htmlFor="spot-image-url"><span>写真URL</span></label>
+              <span>メイン画像 <small>おすすめ・検索結果に表示</small></span>
               <input id="spot-image-url" type="text" inputMode="url" value={form.draft.image.startsWith('data:image/') ? '' : form.draft.image} onChange={(event) => updateDraft('image', event.target.value)} placeholder="https://..." />
               <label className="spot-upload-button">
-                <ImagePlus size={17} /> 写真を選択
+                <ImagePlus size={17} /> メイン画像を選択
                 <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoUpload} />
               </label>
               {form.draft.image ? (
-                <img className="spot-editor-preview" src={form.draft.image} alt="スポット写真のプレビュー" onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
+                <img className="spot-editor-preview" src={form.draft.image} alt="メイン画像のプレビュー" onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
               ) : (
-                <div className="spot-editor-placeholder"><ImagePlus size={22} /> 写真を追加</div>
+                <div className="spot-editor-placeholder"><ImagePlus size={22} /> メイン画像を追加</div>
+              )}
+            </div>
+            <div className="spot-editor-field is-wide">
+              <span>追加写真 <small>{form.draft.gallery.length}枚</small></span>
+              <div className="gallery-url-entry">
+                <input aria-label="追加写真URL" type="url" inputMode="url" value={form.draft.galleryUrl} onChange={(event) => updateDraft('galleryUrl', event.target.value)} placeholder="https://..." />
+                <button className="manager-cancel-button" type="button" onClick={addGalleryUrl}>URLを追加</button>
+              </div>
+              <label className="spot-upload-button">
+                <ImagePlus size={17} /> 写真を複数選択
+                <input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={handleGalleryUpload} />
+              </label>
+              {form.draft.gallery.length > 0 && (
+                <div className="spot-gallery-editor-list">
+                  {form.draft.gallery.map((photo, index) => (
+                    <div className="spot-gallery-editor-item" key={`${photo.slice(0, 40)}-${index}`}>
+                      <img src={photo} alt={`追加写真 ${index + 1}`} onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
+                      <span>追加写真 {index + 1}</span>
+                      <button className="gallery-promote-button" type="button" onClick={() => makeGalleryPhotoPrimary(index)}><ArrowUp size={14} /> メインにする</button>
+                      <button className="gallery-remove-button" type="button" onClick={() => removeGalleryPhoto(index)}><X size={14} /> 削除</button>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           </div>

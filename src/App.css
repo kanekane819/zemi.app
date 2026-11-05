@@ -1013,6 +1013,66 @@
   font-size: 10px;
 }
 
+.gallery-url-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 7px;
+}
+
+.spot-gallery-editor-list {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 0 6px;
+}
+
+.spot-gallery-editor-item {
+  display: grid;
+  width: 108px;
+  flex: 0 0 108px;
+  gap: 5px;
+  padding: 6px;
+  border: 1px solid #d5e9e9;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.spot-gallery-editor-item img {
+  width: 94px;
+  height: 66px;
+  border-radius: 5px;
+  background: #e7f8f6;
+  object-fit: cover;
+}
+
+.spot-gallery-editor-item > span {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 400;
+}
+
+.gallery-promote-button,
+.gallery-remove-button {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 0 4px;
+  border: 1px solid #cce9e6;
+  border-radius: 5px;
+  background: #effaf8;
+  color: var(--accent-blue-dark);
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.gallery-remove-button {
+  border-color: #f5d2d9;
+  background: #fff4f6;
+  color: #b94f68;
+}
+
 .spot-editor-actions {
   justify-content: flex-end;
   gap: 8px;
@@ -1440,8 +1500,76 @@
 }
 
 .detail-image {
+  touch-action: pan-y;
   height: clamp(210px, 31vw, 340px);
   border-radius: 6px;
+}
+
+.gallery-arrow {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  border-radius: 50%;
+  background: rgba(15, 67, 82, 0.52);
+  color: white;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.gallery-previous {
+  left: 10px;
+}
+
+.gallery-next {
+  right: 10px;
+}
+
+.gallery-count {
+  position: absolute;
+  z-index: 2;
+  right: 12px;
+  bottom: 10px;
+  padding: 3px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.62);
+  border-radius: 999px;
+  background: rgba(15, 67, 82, 0.5);
+  color: white;
+  font: 10px/1.3 var(--mono);
+}
+
+.detail-gallery-thumbnails {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 10px 0 2px;
+  scrollbar-width: thin;
+}
+
+.gallery-thumbnail {
+  width: 68px;
+  height: 52px;
+  flex: 0 0 68px;
+  overflow: hidden;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background: #e7f8f6;
+  cursor: pointer;
+}
+
+.gallery-thumbnail.active {
+  border-color: var(--accent-blue);
+}
+
+.gallery-thumbnail img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .favorite-button {
