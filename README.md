@@ -1,66 +1,50 @@
-# やまぐち＋1
+# やまぐち＋1（仮称）
 
-ANAゼミのMaaSアプリです。山口宇部空港を起点に、山口県内で「もう1か所」訪れるきっかけを作り、県内周遊を促進することを目的としています。
+ANAゼミで開発している、山口宇部空港を利用する到着・出発双方の観光客向けMaaS型観光提案アプリです。旅行中の空き時間や移動経路を活用し、山口県内でもう1か所観光する機会を提供することを目指します。正式なアプリ名は未確定です。
 
-## 使用技術
+現時点のアプリはReact・TypeScript・Viteで構成され、検索、スポット詳細、写真ギャラリー、お気に入り、訪問記録、ブラウザー内のスポット管理を備えます。移動時間を反映するMaaS提案、認証、クラウド保存などは今後の開発対象です。既存アプリを土台として段階的に開発します。
 
-- React 19 / React DOM 19
-- TypeScript 6
-- Vite 8
-- lucide-react（アイコン）
-- Oxlint（lint）
+## 技術と開発
 
-バージョン範囲は `package.json` を参照してください。実際にインストールされた解決バージョンは `package-lock.json` に記録されます。
-
-## 開発環境と起動方法
-
-Node.js と npm が必要です。Phase 00の確認環境は Node.js `v24.13.1`、npm `11.8.0` でした。`package.json` に Node.js の `engines` 指定はありません。
+- React 19 / React DOM 19、TypeScript 6、Vite 8
+- lucide-react、Oxlint
+- Node.js と npm が必要です（Phase 00確認環境：Node.js `v24.13.1`、npm `11.8.0`）。Node.jsの`engines`指定はありません。
 
 ```bash
 npm ci
 npm run dev
-```
-
-Viteが表示するローカルURLをブラウザーで開きます。Phase 00では `http://127.0.0.1:5173/` でHTTP 200の応答を確認しました。
-
-## lint・build
-
-```bash
 npm run lint
 npm run build
 ```
 
-`build` は `tsc -b` に続けて `vite build` を実行し、成果物を `dist/` に出力します。必要に応じ、ビルド成果物を `npm run preview` でローカル確認できます。
+`build`は`tsc -b`と`vite build`を実行し、`dist/`に出力します。Phase 00では開発サーバーのHTTP 200応答を確認しました。
 
-## リポジトリと公開先
+## リポジトリ・公開環境
 
 - GitHub: <https://github.com/kanekane819/zemi.app>
 - Netlify: <https://fluffy-klepon-8bdbab.netlify.app>
 
-公開先の現在の稼働状態は、この資料の作成時には確認していません。
+このリポジトリ名と公開URLは現時点では変更しません。公開環境の現在の稼働状態やデプロイ設定詳細は未確認です。
 
-## 主なファイル構成
+## 主なファイル
 
 ```text
-src/
-  App.tsx       画面、画面遷移、検索、スポット・お気に入り・訪問記録の処理
-  App.css       アプリ画面のスタイル
-  index.css     全体の基本スタイル
-  main.tsx      Reactアプリのエントリーポイント
-  assets/       画像等のアセット
-public/
-  site.webmanifest  PWAマニフェスト
-  app-icon.svg      アプリアイコン
-index.html          HTMLエントリーポイント
-vite.config.ts      Vite設定
-package.json        依存関係と実行スクリプト
-package-lock.json   npm依存関係ロック
-README.md           プロジェクト案内
-SPECIFICATION.md    現行仕様と制約
-PROGRESS.md         開発履歴と進捗
+src/              アプリ本体（App.tsx、スタイル、画像等）
+public/           PWAマニフェスト、アイコン等
+index.html        HTMLエントリーポイント
+package.json      依存関係とスクリプト
+README.md         プロジェクト案内
+SPECIFICATION.md  現行実装と確定した目標仕様
+PROGRESS.md       フェーズ進捗と作業履歴
+ROADMAP.md        開発フェーズ計画
+AGENTS.md         開発共通ルール
 ```
 
-## 引き継ぎ資料
+## 文書
 
 - [仕様書](SPECIFICATION.md)
 - [進捗記録](PROGRESS.md)
+- [開発ロードマップ](ROADMAP.md)
+- [開発共通ルール](AGENTS.md)
+
+日本語文書はBOMなしUTF-8で管理します。
