@@ -2,11 +2,12 @@
 
 ANAゼミで開発している、山口宇部空港を利用する到着・出発双方の観光客向けMaaS型観光提案アプリです。旅行中の空き時間や移動経路を活用し、山口県内でもう1か所観光する機会を提供することを目指します。正式なアプリ名は未確定です。
 
-現時点のアプリはReact・TypeScript・Viteで構成され、検索、スポット詳細、写真ギャラリー、お気に入り、訪問記録、ブラウザー内のスポット管理を備えます。移動時間を反映するMaaS提案、認証、クラウド保存などは今後の開発対象です。既存アプリを土台として段階的に開発します。
+現時点のアプリはReact・TypeScript・Viteで構成され、検索、スポット詳細、写真ギャラリー、お気に入り、訪問記録、ブラウザー内のスポット管理を備えます。Supabaseクライアントと環境変数設定は用意しましたが、アプリの観光データ読込・保存はまだlocalStorageのままです。移動時間を反映するMaaS提案、認証、クラウドデータ連携などは今後の開発対象です。既存アプリを土台として段階的に開発します。
 
 ## 技術と開発
 
-- React 19 / React DOM 19、TypeScript 6、Vite 8
+- React 19 / React DOM 19、TypeScript 6、Vite 8.3.7
+- Supabase JavaScript SDK 2.120.1
 - lucide-react、Oxlint
 - Node.js と npm が必要です（Phase 00確認環境：Node.js `v24.13.1`、npm `11.8.0`）。Node.jsの`engines`指定はありません。
 
@@ -30,9 +31,12 @@ npm run build
 
 ```text
 src/              アプリ本体（App.tsx、スタイル、画像等）
+src/lib/          Supabaseクライアント設定
 public/           PWAマニフェスト、アイコン等
 index.html        HTMLエントリーポイント
 package.json      依存関係とスクリプト
+.env.example      ローカル環境変数の設定例
+supabase/         CLI設定とDBマイグレーション
 README.md         プロジェクト案内
 SPECIFICATION.md  現行実装と確定した目標仕様
 PROGRESS.md       フェーズ進捗と作業履歴
