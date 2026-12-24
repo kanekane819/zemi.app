@@ -8,6 +8,7 @@ export type Spot = {
   cityName: string
   genre: Genre
   stayMinutes: number
+  minimumStayMinutes?: number
   summary: string
   keywords: string[]
   openingHours?: string
@@ -81,6 +82,7 @@ function validateSpot(value: unknown): value is Spot {
   if (typeof value.cityName !== 'string') return false
   if (typeof value.genre !== 'string' || !validGenres.includes(value.genre as Genre)) return false
   if (typeof value.stayMinutes !== 'number' || !Number.isFinite(value.stayMinutes) || value.stayMinutes < 0) return false
+  if (value.minimumStayMinutes !== undefined && (typeof value.minimumStayMinutes !== 'number' || !Number.isFinite(value.minimumStayMinutes) || value.minimumStayMinutes < 0)) return false
   if (typeof value.summary !== 'string') return false
   if (!Array.isArray(value.keywords) || !value.keywords.every((keyword) => typeof keyword === 'string')) return false
   if (typeof value.localPick !== 'boolean') return false

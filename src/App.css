@@ -2786,6 +2786,34 @@ select:focus-visible {
 }
 .home-setting-field > span { color: #56576d; }
 .home-setting-field select { min-height: 48px; border-color: #e0e1ed; color: #282991; font-size: 16px; font-weight: 700; }
+.home-pace-field { display: grid; gap: 7px; }
+.home-pace-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #282991; }
+.home-pace-heading > span { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; }
+.home-pace-heading small { color: #686980; font-size: 11px; }
+.travel-pace-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.travel-pace-choice {
+  appearance: none;
+  -webkit-appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 46px;
+  margin: 0;
+  padding: 7px 8px;
+  border: 1px solid #dedfeb;
+  border-radius: 10px;
+  background: #f5f5f8;
+  box-shadow: none;
+  color: #282991;
+  font: 600 13px/1.2 var(--sans);
+  cursor: pointer;
+}
+.travel-pace-choice svg { flex: 0 0 auto; width: 19px; height: 19px; }
+.travel-pace-choice.selected { border-color: #282991; background: #282991; color: #fff; }
+.travel-pace-choice:focus-visible { outline: 3px solid #9494f6; outline-offset: 2px; }
+.home-pace-note { margin: -2px 0 0; color: #626379; font-size: 11px; line-height: 1.4; }
 .transport-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .transport-field > span { color: #282991; font-size: 14px; }
 .transport-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -2908,6 +2936,8 @@ select:focus-visible {
   .home-settings-row { gap: 8px; }
   .home-setting-field { padding: 9px; font-size: 12px; }
   .home-setting-field select { min-height: 46px; padding-inline: 8px; font-size: 15px; }
+  .travel-pace-options { gap: 6px; }
+  .travel-pace-choice { min-height: 44px; gap: 5px; padding-inline: 5px; font-size: 12px; }
   .transport-options { gap: 6px; }
   .transport-choice { min-height: 62px; font-size: 12px; }
   .transport-choice svg { width: 24px; height: 24px; }
@@ -2924,6 +2954,8 @@ select:focus-visible {
 @media (max-width: 380px) {
   .main-layout.home-main { padding-inline: 12px; }
   .route-stop-field { gap: 7px; padding-inline: 9px; }
+  .travel-pace-options { gap: 4px; }
+  .travel-pace-choice { gap: 4px; font-size: 11px; }
   .transport-options { gap: 4px; }
   .transport-choice { font-size: 11px; }
 }

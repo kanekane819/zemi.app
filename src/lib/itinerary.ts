@@ -3,6 +3,20 @@ import type { CityId, Spot } from './backup'
 export type TransportMode = 'car' | 'bus' | 'train' | 'taxi' | 'walk' | 'bicycle'
 export type TravelPace = 'standard' | 'relaxed' | 'brisk'
 
+export const travelPaceLabels: Record<TravelPace, string> = {
+  standard: '標準',
+  relaxed: 'ゆっくり',
+  brisk: '急ぎめ',
+}
+
+export const stayAdjustmentPercentByPace: Record<TravelPace, number> = {
+  standard: 100,
+  relaxed: 125,
+  brisk: 75,
+}
+
+export const defaultTravelPace: TravelPace = 'standard'
+
 export type TravelSegment = {
   kind: 'walk' | 'vehicle' | 'wait' | 'transfer'
   minutes: number
@@ -20,6 +34,12 @@ export const reserveMinutesByPace: Record<TravelPace, number> = {
 export const reserveMinuteChoices = [0, 15, 30, 45] as const
 export const defaultReserveMinutes = reserveMinutesByPace.standard
 
+export function adjustedStayMinutes(recommendedMinutes: number, minimumMinutes: number | undefined, pace: TravelPace) {
+  const adjustedToPace = Math.ceil((recommendedMinutes * stayAdjustmentPercentByPace[pace] / 100) / 5) * 5
+  const minimumRoundedUp = minimumMinutes === undefined ? 0 : Math.ceil(minimumMinutes / 5) * 5
+  return Math.max(adjustedToPace, minimumRoundedUp)
+}
+
 export type RegisteredLocation = {
   id: string
   name: string
@@ -36,6 +56,8 @@ export type LegEstimate = {
 
 export type ItinerarySuggestion = {
   spot: Spot
+  pace: TravelPace
+  recommendedStayMinutes: number
   outboundMinutes: number
   stayMinutes: number
   returnMinutes: number
@@ -117,6 +139,7 @@ export function calculateItineraries({
   availableMinutes,
   reserveMinutes,
   mode,
+  pace = defaultTravelPace,
 }: {
   spots: Spot[]
   originId: string
@@ -124,6 +147,7 @@ export function calculateItineraries({
   availableMinutes: number
   reserveMinutes: number
   mode: TransportMode
+  pace?: TravelPace
 }): ItineraryCalculation {
   const suggestions: ItinerarySuggestion[] = []
   let routesAvailable = 0
@@ -139,7 +163,8 @@ export function calculateItineraries({
     }
 
     routesAvailable += 1
-    const totalMinutes = outbound.minutes + spot.stayMinutes + returning.minutes + reserveMinutes
+    const stayMinutes = adjustedStayMinutes(spot.stayMinutes, spot.minimumStayMinutes, pace)
+    const totalMinutes = outbound.minutes + stayMinutes + returning.minutes + reserveMinutes
     const remainingMinutes = availableMinutes - totalMinutes
     if (remainingMinutes < 0) {
       routesOverTime += 1
@@ -152,8 +177,10 @@ export function calculateItineraries({
 
     suggestions.push({
       spot,
+      pace,
+      recommendedStayMinutes: spot.stayMinutes,
       outboundMinutes: outbound.minutes,
-      stayMinutes: spot.stayMinutes,
+      stayMinutes,
       returnMinutes: returning.minutes,
       reserveMinutes,
       totalMinutes,

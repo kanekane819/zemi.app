@@ -1,7 +1,7 @@
 import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, ArrowUp, Bike, BusFront, CarFront, CarTaxiFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Compass, ExternalLink, Footprints, Heart, House, ImagePlus, Landmark, Leaf, ListPlus, MapPin, Pencil, Plus, Save, Search, Sparkles, Timer, TrainFront, Trash2, UserRound, UtensilsCrossed, Waves, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUp, Bike, BusFront, CarFront, CarTaxiFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Compass, Coffee, ExternalLink, Footprints, Heart, House, ImagePlus, Landmark, Leaf, ListPlus, MapPin, Pencil, Plus, Save, Search, Sparkles, Timer, TrainFront, Trash2, UserRound, UtensilsCrossed, Waves, X, Zap } from 'lucide-react'
 import { createBackup, parseBackupJson, restoreBackup, type BackupPreview, type CityId, type Genre, type Spot, type VisitRecord } from './lib/backup'
-import { calculateItineraries, defaultReserveMinutes, registeredLocations, reserveMinuteChoices, type ItineraryCalculation, type ItinerarySuggestion, type TransportMode } from './lib/itinerary'
+import { calculateItineraries, defaultReserveMinutes, defaultTravelPace, registeredLocations, reserveMinuteChoices, reserveMinutesByPace, stayAdjustmentPercentByPace, travelPaceLabels, type ItineraryCalculation, type ItinerarySuggestion, type TransportMode, type TravelPace } from './lib/itinerary'
 import './App.css'
 
 type View = 'home' | 'spots' | 'favorites' | 'mypage' | 'manage'
@@ -98,6 +98,11 @@ const transportModeOptions = [
   { value: 'walk', label: '徒歩', Icon: Footprints },
   { value: 'bicycle', label: '自転車', Icon: Bike },
 ] as const
+const travelPaceOptions = [
+  { value: 'relaxed', label: travelPaceLabels.relaxed, Icon: Coffee },
+  { value: 'standard', label: travelPaceLabels.standard, Icon: Compass },
+  { value: 'brisk', label: travelPaceLabels.brisk, Icon: Zap },
+] as const
 const spotStorageKey = 'yamaguchi-plus-one:spots'
 const favoriteStorageKey = 'yamaguchi-plus-one:favorites'
 const visitStorageKey = 'yamaguchi-plus-one:visits'
@@ -119,6 +124,7 @@ function readSpots(): Spot[] {
         && typeof spot.cityName === 'string'
         && typeof spot.genre === 'string' && genres.includes(spot.genre as Genre)
         && typeof spot.stayMinutes === 'number'
+        && (spot.minimumStayMinutes === undefined || (typeof spot.minimumStayMinutes === 'number' && Number.isFinite(spot.minimumStayMinutes) && spot.minimumStayMinutes >= 0))
         && typeof spot.summary === 'string'
         && Array.isArray(spot.keywords) && spot.keywords.every((keyword) => typeof keyword === 'string')
         && typeof spot.localPick === 'boolean'
@@ -218,6 +224,7 @@ function App() {
   const [spotArea, setSpotArea] = useState<CityId | 'all'>('all')
   const [duration, setDuration] = useState(120)
   const [reserveMinutes, setReserveMinutes] = useState(defaultReserveMinutes)
+  const [travelPace, setTravelPace] = useState<TravelPace>(defaultTravelPace)
   const [genre, setGenre] = useState<Genre | '指定なし'>('指定なし')
   const [view, setView] = useState<View>('home')
   const [searchSubmitted, setSearchSubmitted] = useState(false)
@@ -467,6 +474,25 @@ function App() {
                     </select>
                   </label>
                 </div>
+                <div className="home-pace-field">
+                  <div className="home-pace-heading"><span><Compass size={17} aria-hidden="true" /> 旅行ペース</span><small>試作版・暫定設定</small></div>
+                  <div className="travel-pace-options" role="group" aria-label="旅行ペース">
+                    {travelPaceOptions.map(({ value, label, Icon }) => (
+                      <button
+                        key={value}
+                        className={travelPace === value ? 'travel-pace-choice selected' : 'travel-pace-choice'}
+                        type="button"
+                        aria-pressed={travelPace === value}
+                        aria-label={`${label}、推奨滞在時間${stayAdjustmentPercentByPace[value]}パーセント、予備時間${reserveMinutesByPace[value]}分`}
+                        onClick={() => { if (travelPace !== value) setReserveMinutes(reserveMinutesByPace[value]); setTravelPace(value as TravelPace); setItineraryResult(null) }}
+                      >
+                        <Icon size={19} aria-hidden="true" />
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <p className="home-pace-note">滞在時間と予備時間は試作用の暫定設定です。予備時間は変更できます。</p>
+                </div>
                 <div className="home-field transport-field">
                   <span id="home-transport-label"><Compass size={18} /> 移動手段</span>
                   <div className="transport-options" role="radiogroup" aria-labelledby="home-transport-label">
@@ -486,7 +512,7 @@ function App() {
                   </div>
                 </div>
                 <p className="home-planner-note">移動時間は試作用の仮値です。空港手続き・レンタカー返却時間は別途必要です。搭乗に間に合うことは保証しません。</p>
-                <button className="home-search-card" type="button" onClick={() => { setItineraryResult(calculateItineraries({ spots, originId: originLocationId, destinationId: destinationLocationId, availableMinutes: duration, reserveMinutes, mode: transportMode })); setSearchSubmitted(true); setFocusResultsHeading(true); setItinerarySearchOpen(true) }}>
+                <button className="home-search-card" type="button" onClick={() => { setItineraryResult(calculateItineraries({ spots, originId: originLocationId, destinationId: destinationLocationId, availableMinutes: duration, reserveMinutes, mode: transportMode, pace: travelPace })); setSearchSubmitted(true); setFocusResultsHeading(true); setItinerarySearchOpen(true) }}>
                   <span className="home-search-icon"><Search size={21} /></span>
                   <span><strong>おすすめスポットを探す</strong><small>移動・滞在・予備時間で絞り込みます</small></span>
                   <ArrowRight size={19} />
@@ -503,14 +529,14 @@ function App() {
             </div>
             <div className="itinerary-summary">
               <p className="itinerary-route">{origin} → {registeredLocations.find((location) => location.id === destinationLocationId)?.name ?? '最終目的地'} ・ {transportModeOptions.find((option) => option.value === transportMode)?.label} ・ {duration}分</p>
-              <p className="itinerary-summary-time">使える時間 {duration}分 <span aria-hidden="true">・</span> 予備時間 {reserveMinutes}分</p>
+              <p className="itinerary-summary-time">旅行ペース：{travelPaceLabels[travelPace]} <span aria-hidden="true">・</span> 使える時間 {duration}分 <span aria-hidden="true">・</span> 予備時間 {reserveMinutes}分</p>
               <button className="itinerary-change-button" type="button" onClick={() => window.history.back()}>条件変更</button>
             </div>
             <div className="home-results-heading">
               <h2>立ち寄り候補</h2>
               <span aria-label={`候補${itineraryResult.suggestions.length}件`}>{itineraryResult.suggestions.length}件</span>
             </div>
-            <p className="estimate-disclaimer">移動時間は試作用の仮登録値（未実測・公式経路未確認）です。予備時間は{reserveMinutes}分{reserveMinutes === 15 ? '（暫定値）' : ''}。航空便への搭乗に間に合うことを保証しません。</p>
+            <p className="estimate-disclaimer">旅行ペースと予備時間は試作用の暫定設定です。移動時間は未実測の仮登録値（公式経路未確認）です。空港手続き等の時間は含まず、航空便への搭乗に間に合うことを保証しません。</p>
             {itineraryResult.suggestions.length ? (
               <div className="spot-grid itinerary-grid">
                 {itineraryResult.suggestions.map((suggestion, index) => (
@@ -979,6 +1005,7 @@ function SpotManager({ spots, favorites, visits, storageError, onSaveSpot, onDel
       cityName: cityNames[draft.city],
       genre: draft.genre,
       stayMinutes: draft.stayMinutes,
+      minimumStayMinutes: existing?.minimumStayMinutes,
       summary: draft.summary.trim(),
       keywords: draft.keywords.split(/[\n,、]/).map((keyword) => keyword.trim()).filter(Boolean),
       openingHours: draft.openingHours.trim() || undefined,
@@ -1257,7 +1284,7 @@ function SpotCard({ spot, index, favorite, genre, itinerary, onFavorite, onOpen 
         </button>
       </div>
       <div className="card-copy">
-        <div className="spot-meta"><span>{spot.genre}</span><span><Timer size={13} /> 約{spot.stayMinutes}分</span></div>
+        <div className="spot-meta"><span>{spot.genre}</span><span><Timer size={13} /> 約{itinerary?.stayMinutes ?? spot.stayMinutes}分</span></div>
         <p className="recommendation-reason"><Sparkles size={12} /> {reason}</p>
         <div className="card-title-row">
           <button className="spot-title" onClick={() => onOpen(spot.id)}>{spot.name}</button>
@@ -1265,12 +1292,12 @@ function SpotCard({ spot, index, favorite, genre, itinerary, onFavorite, onOpen 
         {itinerary && (
           <div className="itinerary-details">
             <div><span>出発地から</span><strong>{itinerary.outboundMinutes}分</strong></div>
-            <div><span>スポット滞在</span><strong>{itinerary.stayMinutes}分</strong></div>
+            <div><span>滞在（{travelPaceLabels[itinerary.pace]}）</span><strong>{itinerary.stayMinutes}分</strong></div>
             <div><span>目的地まで</span><strong>{itinerary.returnMinutes}分</strong></div>
             <div><span>予備時間</span><strong>{itinerary.reserveMinutes}分</strong></div>
             <div className="itinerary-total"><span>合計</span><strong>{itinerary.totalMinutes}分</strong></div>
             <div className="itinerary-remaining"><span>残り</span><strong>{itinerary.remainingMinutes}分</strong></div>
-            <p>{itinerary.reason}</p>
+            <p>{itinerary.reason} 推奨{itinerary.recommendedStayMinutes}分を{travelPaceLabels[itinerary.pace]}の設定で調整しています。</p>
           </div>
         )}
         <p className="card-summary">{spot.summary}</p>
