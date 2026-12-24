@@ -1,9 +1,9 @@
 import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronRight, Compass, ExternalLink, Heart, ImagePlus, Landmark, Leaf, ListPlus, MapPin, Pencil, Plane, Plus, Save, Search, SlidersHorizontal, Sparkles, Timer, Trash2, UserRound, UtensilsCrossed, Waves, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronRight, Compass, ExternalLink, Heart, House, ImagePlus, Landmark, Leaf, ListPlus, MapPin, Pencil, Plus, Save, Search, Sparkles, Timer, Trash2, UserRound, UtensilsCrossed, Waves, X } from 'lucide-react'
 import { createBackup, parseBackupJson, restoreBackup, type BackupPreview, type CityId, type Genre, type Spot, type VisitRecord } from './lib/backup'
 import './App.css'
 
-type View = 'discover' | 'favorites' | 'mypage' | 'manage'
+type View = 'home' | 'spots' | 'favorites' | 'mypage' | 'manage'
 type AppScreen = { view: View; searchSubmitted: boolean; selectedId: string | null }
 
 function readAppScreen(value: unknown): AppScreen | null {
@@ -11,11 +11,11 @@ function readAppScreen(value: unknown): AppScreen | null {
 
   const screen = value.yamaguchiPlusOne
   if (typeof screen !== 'object' || screen === null || !('view' in screen) || !('searchSubmitted' in screen) || !('selectedId' in screen)) return null
-  if (screen.view !== 'discover' && screen.view !== 'favorites' && screen.view !== 'mypage' && screen.view !== 'manage') return null
+  if (screen.view !== 'home' && screen.view !== 'spots' && screen.view !== 'discover' && screen.view !== 'favorites' && screen.view !== 'mypage' && screen.view !== 'manage') return null
   if (typeof screen.searchSubmitted !== 'boolean') return null
   if (screen.selectedId !== null && typeof screen.selectedId !== 'string') return null
 
-  return { view: screen.view, searchSubmitted: screen.searchSubmitted, selectedId: screen.selectedId }
+  return { view: screen.view === 'discover' ? 'spots' : screen.view, searchSubmitted: screen.searchSubmitted, selectedId: screen.selectedId }
 }
 
 function appScreenKey(screen: AppScreen) {
@@ -197,9 +197,12 @@ async function compressSpotPhoto(file: File): Promise<string> {
 function App() {
   const [origin, setOrigin] = useState('山口宇部空港')
   const [city, setCity] = useState<CityId>('yamaguchi')
+  const [finalDestination, setFinalDestination] = useState('山口市')
+  const [transportMode, setTransportMode] = useState('車')
+  const [spotArea, setSpotArea] = useState<CityId | 'all'>('all')
   const [duration, setDuration] = useState(60)
   const [genre, setGenre] = useState<Genre | '指定なし'>('指定なし')
-  const [view, setView] = useState<View>('discover')
+  const [view, setView] = useState<View>('home')
   const [searchSubmitted, setSearchSubmitted] = useState(false)
   const [keywordQuery, setKeywordQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -280,7 +283,9 @@ function App() {
         return favorites.includes(spot.id) && matchesKeyword(spot)
       }
 
-      return spot.city === city && spot.stayMinutes <= duration && matchesKeyword(spot)
+      return (spotArea === 'all' || spot.city === spotArea)
+        && (genre === '指定なし' || spot.genre === genre)
+        && matchesKeyword(spot)
     })
     .sort((first, second) => {
       const firstScore = (genre !== '指定なし' && first.genre === genre ? 40 : 0) + (first.localPick ? 15 : 0)
@@ -314,10 +319,6 @@ function App() {
   function changeSpotPhoto(direction: number) {
     if (selectedPhotos.length < 2) return
     setSelectedPhotoIndex((current) => (current + direction + selectedPhotos.length) % selectedPhotos.length)
-  }
-
-  function extendTime() {
-    setDuration((current) => durationOptions.find((option) => option > current) ?? 240)
   }
 
   function saveSpot(spot: Spot): boolean {
@@ -356,72 +357,91 @@ function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <button className="mobile-favorites-button" aria-label="お気に入りを開く" title="お気に入りを開く" onClick={() => { setView('favorites'); setSelectedId(null) }}>
-          <Heart size={17} fill={view === 'favorites' ? 'currentColor' : 'none'} />
-          <span>{favorites.length}</span>
-        </button>
+        <a className="topbar-brand" href="#top" onClick={(event) => { event.preventDefault(); setView('home'); setSelectedId(null) }}>
+          やまぐち<span className="brand-plus">＋</span>1<small>（仮称）</small>
+        </a>
         <nav className="main-nav" aria-label="メインメニュー">
-          <button className={view === 'discover' ? 'nav-button active' : 'nav-button'} onClick={() => { setView('discover'); setSearchSubmitted(false); setSelectedId(null) }}>
-            <Compass size={17} /> 見つける
+          <button className={view === 'home' ? 'nav-button active' : 'nav-button'} aria-current={view === 'home' ? 'page' : undefined} onClick={() => { setView('home'); setSelectedId(null) }}>
+            <House size={17} /> ホーム
           </button>
-          <button className={view === 'favorites' ? 'nav-button active' : 'nav-button'} onClick={() => { setView('favorites'); setSelectedId(null) }}>
+          <button className={view === 'spots' ? 'nav-button active' : 'nav-button'} aria-current={view === 'spots' ? 'page' : undefined} onClick={() => { setView('spots'); setSearchSubmitted(false); setSelectedId(null) }}>
+            <Search size={17} /> スポット
+          </button>
+          <button className={view === 'favorites' ? 'nav-button active' : 'nav-button'} aria-current={view === 'favorites' ? 'page' : undefined} onClick={() => { setView('favorites'); setSelectedId(null) }}>
             <Heart size={17} /> お気に入り <span className="nav-count">{favorites.length}</span>
           </button>
-          <button className={view === 'mypage' || view === 'manage' ? 'nav-button active' : 'nav-button'} onClick={() => { setView('mypage'); setSelectedId(null) }}>
+          <button className={view === 'mypage' || view === 'manage' ? 'nav-button active' : 'nav-button'} aria-current={view === 'mypage' || view === 'manage' ? 'page' : undefined} onClick={() => { setView('mypage'); setSelectedId(null) }}>
             <UserRound size={17} /> マイページ
           </button>
         </nav>
       </header>
 
-      <div className="sky-banner">
-        <a className="sky-brand" href="#top" onClick={() => { setView('discover'); setSearchSubmitted(false); setSelectedId(null) }}>
-          やまぐち<span className="brand-plus">＋</span>1
-        </a>
-        <span className="sky-cloud sky-cloud-left" />
-        <span className="sky-cloud sky-cloud-right" />
-        <span className="flight-path" />
-        <Plane className="sky-plane" size={34} strokeWidth={1.5} aria-hidden="true" />
-        <span className="sky-sparkle">✦</span>
-      </div>
-
       <main id="top" className="main-layout">
-        {view === 'discover' && !searchSubmitted && (
+        {view === 'home' && !selectedSpot && (
+          <section className="home-panel" aria-labelledby="home-title">
+            <div className="home-heading">
+              <p className="eyebrow">山口の旅</p>
+              <h1 id="home-title">山口の旅に、もう1か所。</h1>
+              <p className="home-intro">行き先と空き時間を設定して、立ち寄り先を探しましょう。</p>
+            </div>
+            <div className="home-planner">
+              <div className="home-photo">
+                {spots[0]?.image && <img src={spots[0].image} alt="" />}
+                <span>写真はイメージです</span>
+              </div>
+              <div className="home-form" aria-label="お出かけ条件">
+                <label className="home-field" htmlFor="home-origin"><span><MapPin size={18} /> 出発地</span>
+                  <input id="home-origin" value={origin} onChange={(event) => setOrigin(event.target.value)} placeholder="例：山口宇部空港" />
+                </label>
+                <label className="home-field" htmlFor="home-destination"><span><MapPin size={18} /> 最終目的地</span>
+                  <select id="home-destination" value={finalDestination} onChange={(event) => { setFinalDestination(event.target.value); const matchingCity = Object.entries(cityNames).find(([, name]) => name === event.target.value)?.[0]; if (matchingCity) setCity(matchingCity as CityId) }}>
+                    {Object.values(cityNames).map((name) => <option key={name} value={name}>{name}</option>)}
+                  </select>
+                </label>
+                <label className="home-field" htmlFor="home-duration"><span><Timer size={18} /> 使える時間</span>
+                  <select id="home-duration" value={duration} onChange={(event) => setDuration(Number(event.target.value))}>
+                    {durationOptions.map((minutes) => <option key={minutes} value={minutes}>{minutes < 60 ? `${minutes}分ほど` : `${minutes / 60}時間ほど`}</option>)}
+                  </select>
+                </label>
+                <label className="home-field" htmlFor="home-transport"><span><Compass size={18} /> 移動手段</span>
+                  <select id="home-transport" value={transportMode} onChange={(event) => setTransportMode(event.target.value)}>
+                    <option>車</option><option>公共交通</option><option>徒歩</option>
+                  </select>
+                </label>
+                <p className="home-planner-note">移動時間を使った行程計算・空き時間の自動提案は準備中です。</p>
+                <button className="home-search-card" type="button" onClick={() => { setView('spots'); setSearchSubmitted(true); setSpotArea(city); setSelectedId(null) }}>
+                  <span className="home-search-icon"><Search size={21} /></span>
+                  <span><strong>おすすめ観光スポットを探す</strong><small>スポット一覧から選べます</small></span>
+                  <ArrowRight size={19} />
+                </button>
+              </div>
+            </div>
+            <button className="home-favorites-link" type="button" onClick={() => { setView('favorites'); setSelectedId(null) }}>
+              <Heart size={17} /> 保存したお気に入りを見る <span>{favorites.length}</span>
+            </button>
+          </section>
+        )}
+        {view === 'spots' && !selectedSpot && (
         <section className="filter-panel" aria-labelledby="search-title">
           <div className="search-panel-heading">
             <div>
-              <p className="eyebrow muted-eyebrow">TRIP PLANNER <span className="eyebrow-dot" /></p>
-              <h1 id="search-title">山口の「もう1か所」を探す</h1>
+              <p className="eyebrow muted-eyebrow">スポット検索</p>
+              <h1 id="search-title">行きたいスポットを探す</h1>
             </div>
-            <span className="planner-mark" aria-hidden="true"><Compass size={23} /></span>
+            <span className="planner-mark" aria-hidden="true"><Search size={23} /></span>
           </div>
-
-          <div className="route-fields">
-            <div className="route-field">
-              <label htmlFor="origin-input"><span className="route-icon origin-icon"><MapPin size={17} /></span>出発地</label>
-              <input id="origin-input" value={origin} onChange={(event) => setOrigin(event.target.value)} placeholder="例：山口宇部空港" />
-            </div>
-            <div className="route-connector" aria-hidden="true"><span /></div>
-            <div className="route-field">
-              <label htmlFor="city-select"><span className="route-icon destination-icon"><MapPin size={17} /></span>訪問エリア</label>
-              <select id="city-select" value={city} onChange={(event) => { setCity(event.target.value as CityId); setSelectedId(null) }}>
-                {Object.entries(cityNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-              </select>
-            </div>
-          </div>
-          <p className="route-note">出発地は表示用です。距離や移動時間による並べ替えは行いません。</p>
-
-          <div className="duration-field">
-            <label htmlFor="duration-select"><Timer size={16} /> 使える時間</label>
-            <select id="duration-select" value={duration} onChange={(event) => setDuration(Number(event.target.value))}>
-              {durationOptions.map((minutes) => <option key={minutes} value={minutes}>{minutes < 60 ? `${minutes}分ほど` : `${minutes / 60}時間ほど`}</option>)}
-            </select>
-          </div>
-          <p className="time-disclaimer">スポットの滞在目安で絞り込みます。移動時間は含みません。</p>
 
           <div className="keyword-field">
             <label htmlFor="keyword-input"><Search size={16} /> キーワード検索</label>
             <input id="keyword-input" value={keywordQuery} onChange={(event) => setKeywordQuery(event.target.value)} placeholder="例：ドライブ, カフェ, 温泉, 海鮮" />
           </div>
+
+          <label className="spot-area-filter" htmlFor="spot-area-select"><span><MapPin size={17} /> エリア</span>
+            <select id="spot-area-select" value={spotArea} onChange={(event) => setSpotArea(event.target.value as CityId | 'all')}>
+              <option value="all">すべてのエリア</option>
+              {Object.entries(cityNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          </label>
 
           <fieldset className="genre-fieldset">
             <legend>検索条件を追加 <span>興味のあるジャンル</span></legend>
@@ -438,44 +458,23 @@ function App() {
             </div>
           </fieldset>
 
-          <button className="search-button" onClick={() => { setView('discover'); setSelectedId(null); setSearchSubmitted(true) }}>
-            <Search size={17} /> おすすめを検索 <ArrowRight size={17} />
-          </button>
-          <p className="search-footnote">営業時間・料金は未確認の場合があります。お出かけ前に公式情報をご確認ください。</p>
+          <p className="search-footnote">検索条件を選ぶと一覧が更新されます。営業時間・料金はお出かけ前に公式情報をご確認ください。</p>
         </section>
         )}
 
-        {(view !== 'discover' || searchSubmitted) && (
+        {view !== 'home' && (
         <section className="content-panel" aria-live="polite">
           <div className={view === 'mypage' ? 'section-heading my-page-heading' : 'section-heading'}>
             <div>
-              <p className="eyebrow muted-eyebrow">{view === 'favorites' ? 'SAVED PLACES' : view === 'mypage' ? 'MY PAGE' : view === 'manage' ? 'SPOT LIBRARY' : 'YOUR NEXT STOP'}</p>
-              <h2>{selectedSpot ? 'スポット詳細' : view === 'favorites' ? 'お気に入り' : view === 'mypage' ? 'マイページ' : view === 'manage' ? 'スポット管理' : searchSubmitted ? '検索結果' : `${cityNames[city]}のおすすめ`}</h2>
+              <p className="eyebrow muted-eyebrow">{view === 'spots' ? 'スポット検索' : view === 'favorites' ? '保存したスポット' : view === 'mypage' ? 'マイページ' : view === 'manage' ? 'スポット管理' : 'おすすめ'}</p>
+              <h2>{selectedSpot ? 'スポット詳細' : view === 'spots' ? '観光スポット' : view === 'favorites' ? 'お気に入り' : view === 'mypage' ? 'マイページ' : view === 'manage' ? 'スポット管理' : `${cityNames[city]}のおすすめ`}</h2>
             </div>
             {selectedSpot ? (
               <button className="text-button back-button" onClick={() => window.history.back()}><ArrowLeft size={16} /> 一覧に戻る</button>
-            ) : view === 'discover' && searchSubmitted ? (
-              <div className="results-actions">
-                <span className="result-count">{visibleSpots.length}<span> SPOTS</span></span>
-                <button className="change-conditions" onClick={() => setSearchSubmitted(false)}><SlidersHorizontal size={16} /> 条件を変更</button>
-              </div>
             ) : view !== 'mypage' && view !== 'manage' && (
-              <span className="result-count">{visibleSpots.length}<span> SPOTS</span></span>
+              <span className="result-count">{visibleSpots.length}<span> 件</span></span>
             )}
           </div>
-
-          {view === 'discover' && searchSubmitted && !selectedSpot && (
-            <div className="search-summary">
-              <span>{origin || '出発地未設定'}</span>
-              <ArrowRight size={14} />
-              <span>{cityNames[city]}</span>
-              <span className="summary-divider" />
-              <span>{duration < 60 ? `${duration}分` : `${duration / 60}時間`}</span>
-              <span className="summary-divider" />
-              <span>{genre === '指定なし' ? 'おまかせ' : genre}</span>
-              {keywordQuery.trim() && <><span className="summary-divider" /><span>キーワード: {keywordQuery.trim()}</span></>}
-            </div>
-          )}
 
           {view === 'manage' ? (
             <SpotManager
@@ -511,7 +510,7 @@ function App() {
               onOpenSpotManager={() => { setView('manage'); setSelectedId(null) }}
               spots={spots}
               visitRecords={visitRecords}
-              onOpenSpot={(spotId) => { setView('discover'); setSearchSubmitted(true); openSpot(spotId) }}
+              onOpenSpot={(spotId) => { setView('spots'); setSearchSubmitted(true); openSpot(spotId) }}
               onRemoveVisit={toggleVisitRecord}
             />
           ) : selectedSpot ? (
@@ -581,7 +580,7 @@ function App() {
 
               <div className="related-section">
                 <div className="related-heading">
-                  <div><p className="eyebrow muted-eyebrow">ONE MORE IDEA</p><h3>もう1か所の候補</h3></div>
+                  <div><h3>もう1か所の候補</h3></div>
                   <Sparkles size={20} className="sparkle-icon" />
                 </div>
                 <p className="related-note">組み合わせ候補です。移動手段・所要時間は経路検索でご確認ください。</p>
@@ -605,15 +604,11 @@ function App() {
           ) : (
             <div className="empty-state">
               <div className="empty-icon"><Compass size={25} /></div>
-              <h3>{view === 'favorites' ? 'お気に入りはまだありません' : '条件に合う場所がありません'}</h3>
-              <p>{view === 'favorites' ? '気になるスポットのハートを押すと、ここに保存されます。' : '選んだ時間で滞在できる場所がありません。条件は自動では変更されません。'}</p>
+              <h3>{view === 'favorites' ? 'お気に入りはまだありません' : '条件に合うスポットがありません'}</h3>
+              <p>{view === 'favorites' ? '気になるスポットのハートを押して保存できます。' : '検索条件を変更して、もう一度探してみてください。'}</p>
               {view === 'favorites' ? (
-                <button className="text-button" onClick={() => setView('discover')}>スポットを探す <ArrowRight size={16} /></button>
-              ) : (
-                <div className="empty-actions">
-                  {duration < 240 && <button className="text-button" onClick={extendTime}>時間を広げる <ArrowRight size={16} /></button>}
-                </div>
-              )}
+                <button className="text-button" onClick={() => { setView('spots'); setSearchSubmitted(false) }}>スポットを探す <ArrowRight size={16} /></button>
+              ) : <button className="text-button" onClick={() => { setSpotArea('all'); setGenre('指定なし'); setKeywordQuery('') }}>検索条件をクリア</button>}
             </div>
           )}
 
@@ -622,13 +617,16 @@ function App() {
         )}
       </main>
       <nav className="mobile-tabbar" aria-label="ページ">
-        <button className={view === 'discover' && searchSubmitted ? 'mobile-tab active' : 'mobile-tab'} onClick={() => { setView('discover'); setSearchSubmitted(true); setSelectedId(null) }}>
-          <Compass size={19} /> おすすめ
+        <button className={view === 'home' ? 'mobile-tab active' : 'mobile-tab'} aria-current={view === 'home' ? 'page' : undefined} onClick={() => { setView('home'); setSelectedId(null) }}>
+          <House size={19} /> ホーム
         </button>
-        <button className={view === 'discover' && !searchSubmitted ? 'mobile-tab active' : 'mobile-tab'} onClick={() => { setView('discover'); setSearchSubmitted(false); setSelectedId(null) }}>
-          <Search size={19} /> キーワード検索
+        <button className={view === 'spots' ? 'mobile-tab active' : 'mobile-tab'} aria-current={view === 'spots' ? 'page' : undefined} onClick={() => { setView('spots'); setSearchSubmitted(false); setSelectedId(null) }}>
+          <Search size={19} /> スポット
         </button>
-        <button className={view === 'mypage' || view === 'manage' ? 'mobile-tab active' : 'mobile-tab'} onClick={() => { setView('mypage'); setSelectedId(null) }}>
+        <button className={view === 'favorites' ? 'mobile-tab active' : 'mobile-tab'} aria-current={view === 'favorites' ? 'page' : undefined} onClick={() => { setView('favorites'); setSelectedId(null) }}>
+          <Heart size={19} /> <span className="mobile-tab-label">お気に入り <span className="tab-badge">{favorites.length}</span></span>
+        </button>
+        <button className={view === 'mypage' || view === 'manage' ? 'mobile-tab active' : 'mobile-tab'} aria-current={view === 'mypage' || view === 'manage' ? 'page' : undefined} onClick={() => { setView('mypage'); setSelectedId(null) }}>
           <UserRound size={19} /> マイページ
         </button>
       </nav>
@@ -644,9 +642,12 @@ function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFa
       <section className="my-profile">
         <span className="profile-avatar"><UserRound size={24} /></span>
         <div>
-          <p className="profile-eyebrow">PROFILE</p>
           <h3>ゲスト</h3>
-          <p>ログインせずに利用中</p>
+          <p>この端末で旅行記録を保存中</p>
+        </div>
+        <div className="my-profile-stats" aria-label="保存件数">
+          <span><strong>{favoriteCount}</strong>お気に入り</span>
+          <span><strong>{visitRecords.length}</strong>訪問記録</span>
         </div>
       </section>
 
@@ -666,7 +667,7 @@ function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFa
 
       <section className="travel-records">
         <div className="settings-heading">
-          <div><p className="profile-eyebrow">TRAVEL LOG</p><h3>旅行記録</h3></div>
+          <div><h3>旅行記録</h3></div>
           <span className="record-count">{visitRecords.length}</span>
         </div>
         {visitRecords.length ? (
@@ -696,7 +697,7 @@ function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFa
 
       <section className="travel-settings">
         <div className="settings-heading">
-          <div><p className="profile-eyebrow">YOUR SEARCH</p><h3>現在の検索条件</h3></div>
+          <div><h3>現在の検索条件</h3></div>
           <Compass size={20} />
         </div>
         <dl>
@@ -1126,19 +1127,21 @@ function SpotCard({ spot, index, favorite, genre, onFavorite, onOpen }: { spot: 
 
   return (
     <article className="spot-card" style={{ animationDelay: `${index * 70}ms` }}>
-      <button className={`spot-image image-tone-${spot.imageTone}`} onClick={() => onOpen(spot.id)} aria-label={`${spot.name}の詳細を見る`}>
-        <img src={spot.image} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
-        <span className="image-label">イメージ写真</span>
-        <span className="image-city">{spot.cityName}</span>
-      </button>
+      <div className="spot-card-photo">
+        <button className={`spot-image image-tone-${spot.imageTone}`} onClick={() => onOpen(spot.id)} aria-label={`${spot.name}の詳細を見る`}>
+          <img src={spot.image} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
+          <span className="image-label">イメージ写真</span>
+          <span className="image-city">{spot.cityName}</span>
+        </button>
+        <button className={favorite ? 'card-favorite is-favorite' : 'card-favorite'} onClick={() => onFavorite(spot.id)} aria-label={favorite ? 'お気に入りを解除' : 'お気に入りに追加'} title={favorite ? 'お気に入りを解除' : 'お気に入りに追加'}>
+          <Heart size={18} fill={favorite ? 'currentColor' : 'none'} />
+        </button>
+      </div>
       <div className="card-copy">
         <div className="spot-meta"><span>{spot.genre}</span><span><Timer size={13} /> 約{spot.stayMinutes}分</span></div>
         <p className="recommendation-reason"><Sparkles size={12} /> {reason}</p>
         <div className="card-title-row">
           <button className="spot-title" onClick={() => onOpen(spot.id)}>{spot.name}</button>
-          <button className={favorite ? 'card-favorite is-favorite' : 'card-favorite'} onClick={() => onFavorite(spot.id)} aria-label={favorite ? 'お気に入りを解除' : 'お気に入りに追加'} title={favorite ? 'お気に入りを解除' : 'お気に入りに追加'}>
-            <Heart size={18} fill={favorite ? 'currentColor' : 'none'} />
-          </button>
         </div>
         <p className="card-summary">{spot.summary}</p>
         <button className="card-open" onClick={() => onOpen(spot.id)}>詳細を見る <ArrowRight size={15} /></button>
