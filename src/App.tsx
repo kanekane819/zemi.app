@@ -1,7 +1,7 @@
 import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, ArrowUp, Bike, BusFront, CarFront, CarTaxiFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Compass, Coffee, ExternalLink, Footprints, Heart, House, ImagePlus, Landmark, Leaf, ListPlus, MapPin, Pencil, Plus, Save, Search, Sparkles, Timer, TrainFront, Trash2, UserRound, UtensilsCrossed, Waves, X, Zap } from 'lucide-react'
+import { ArrowDownUp, ArrowLeft, ArrowRight, ArrowUp, Bike, BusFront, CarFront, CarTaxiFront, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, Compass, Coffee, ExternalLink, Footprints, Heart, House, ImagePlus, Landmark, Leaf, ListPlus, MapPin, Pencil, Plus, Save, Search, Sparkles, Timer, TrainFront, Trash2, UserRound, UtensilsCrossed, Waves, X, Zap } from 'lucide-react'
 import { createBackup, parseBackupJson, restoreBackup, type BackupPreview, type CityId, type Genre, type Spot, type VisitRecord } from './lib/backup'
-import { calculateItineraries, defaultReserveMinutes, defaultTravelPace, registeredLocations, reserveMinuteChoices, reserveMinutesByPace, stayAdjustmentPercentByPace, travelPaceLabels, type ItineraryCalculation, type ItinerarySuggestion, type TransportMode, type TravelPace } from './lib/itinerary'
+import { calculateItineraries, defaultAirportTimeMinutes, defaultReserveMinutes, defaultTravelPace, registeredLocations, reserveMinuteChoices, reserveMinutesByPace, stayAdjustmentPercentByPace, travelPaceLabels, type ItineraryCalculation, type ItinerarySuggestion, type TransportMode, type TravelPace } from './lib/itinerary'
 import './App.css'
 
 type View = 'home' | 'spots' | 'favorites' | 'mypage' | 'manage'
@@ -106,6 +106,11 @@ const travelPaceOptions = [
 const spotStorageKey = 'yamaguchi-plus-one:spots'
 const favoriteStorageKey = 'yamaguchi-plus-one:favorites'
 const visitStorageKey = 'yamaguchi-plus-one:visits'
+
+function nonNegativeMinutesFromInput(value: string) {
+  const minutes = Number(value)
+  return Number.isFinite(minutes) ? Math.max(0, Math.floor(minutes)) : 0
+}
 
 function readSpots(): Spot[] {
   try {
@@ -225,6 +230,12 @@ function App() {
   const [duration, setDuration] = useState(120)
   const [reserveMinutes, setReserveMinutes] = useState(defaultReserveMinutes)
   const [travelPace, setTravelPace] = useState<TravelPace>(defaultTravelPace)
+  const [includeArrivalPreparation, setIncludeArrivalPreparation] = useState(false)
+  const [arrivalPreparationMinutes, setArrivalPreparationMinutes] = useState<number>(defaultAirportTimeMinutes.arrivalPreparation)
+  const [includeBoardingPreparation, setIncludeBoardingPreparation] = useState(false)
+  const [boardingPreparationMinutes, setBoardingPreparationMinutes] = useState<number>(defaultAirportTimeMinutes.boardingPreparation)
+  const [includeRentalCarReturn, setIncludeRentalCarReturn] = useState(false)
+  const [rentalCarReturnMinutes, setRentalCarReturnMinutes] = useState<number>(defaultAirportTimeMinutes.rentalCarReturn)
   const [genre, setGenre] = useState<Genre | '指定なし'>('指定なし')
   const [view, setView] = useState<View>('home')
   const [searchSubmitted, setSearchSubmitted] = useState(false)
@@ -299,6 +310,8 @@ function App() {
   }, [visitRecords])
 
   const selectedSpot = spots.find((spot) => spot.id === selectedId) ?? null
+  const originIsAirport = originLocationId === 'yamaguchi-ube-airport'
+  const destinationIsAirport = destinationLocationId === 'yamaguchi-ube-airport'
   const selectedPhotos = selectedSpot ? [selectedSpot.image, ...(selectedSpot.gallery ?? [])].filter(Boolean) : []
   const displayedPhoto = selectedPhotos[selectedPhotoIndex] ?? selectedPhotos[0] ?? ''
 
@@ -442,6 +455,7 @@ function App() {
             </div>
             <div className="home-planner">
               <div className="home-form" aria-label="お出かけ条件">
+                <div className="route-card-with-swap">
                 <div className="route-select-card" role="group" aria-label="出発地と最終目的地">
                   <label className="route-stop-field" htmlFor="home-origin">
                     <span className="route-stop-icon"><Circle size={21} aria-hidden="true" /></span>
@@ -462,6 +476,47 @@ function App() {
                     <ChevronDown className="route-stop-chevron" size={20} aria-hidden="true" />
                   </label>
                 </div>
+                <button className="route-swap-button" type="button" aria-label="出発地と最終目的地を入れ替え" title="出発地と最終目的地を入れ替え" onClick={() => {
+                    const nextOriginId = destinationLocationId
+                    const nextDestinationId = originLocationId
+                    const nextOrigin = registeredLocations.find((location) => location.id === nextOriginId)
+                    const nextDestination = registeredLocations.find((location) => location.id === nextDestinationId)
+                    setOriginLocationId(nextOriginId)
+                    setDestinationLocationId(nextDestinationId)
+                    if (nextOrigin) setOrigin(nextOrigin.name)
+                    if (nextDestination?.areaCity) setCity(nextDestination.areaCity)
+                    setItineraryResult(null)
+                }}><ArrowDownUp size={21} aria-hidden="true" /></button>
+                </div>
+                {(originIsAirport || destinationIsAirport) && (
+                  <div className="airport-time-section">
+                    <details className="airport-time-settings">
+                      <summary><span>空港利用時の時間設定</span><span className="airport-time-summary-end"><small>任意・試作用</small><ChevronDown className="airport-time-chevron airport-time-chevron-closed" size={18} aria-hidden="true" /><ChevronUp className="airport-time-chevron airport-time-chevron-open" size={18} aria-hidden="true" /></span></summary>
+                      <div className="airport-time-options">
+                        {originIsAirport && (
+                          <div className="airport-time-option">
+                            <label className="airport-time-toggle"><input type="checkbox" checked={includeArrivalPreparation} onChange={(event) => { setIncludeArrivalPreparation(event.target.checked); setItineraryResult(null) }} /><span>到着後の準備時間を加算</span></label>
+                            {includeArrivalPreparation && <label className="airport-time-input" htmlFor="arrival-preparation-minutes">準備時間（分）<input id="arrival-preparation-minutes" type="number" min="0" step="1" value={arrivalPreparationMinutes} onChange={(event) => { setArrivalPreparationMinutes(nonNegativeMinutesFromInput(event.target.value)); setItineraryResult(null) }} /></label>}
+                          </div>
+                        )}
+                        {destinationIsAirport && (
+                          <>
+                            <div className="airport-time-option">
+                              <label className="airport-time-toggle"><input type="checkbox" checked={includeBoardingPreparation} onChange={(event) => { setIncludeBoardingPreparation(event.target.checked); setItineraryResult(null) }} /><span>搭乗準備時間を加算</span></label>
+                              {includeBoardingPreparation && <label className="airport-time-input" htmlFor="boarding-preparation-minutes">準備時間（分）<input id="boarding-preparation-minutes" type="number" min="0" step="1" value={boardingPreparationMinutes} onChange={(event) => { setBoardingPreparationMinutes(nonNegativeMinutesFromInput(event.target.value)); setItineraryResult(null) }} /></label>}
+                            </div>
+                            <div className="airport-time-option">
+                              <label className="airport-time-toggle"><input type="checkbox" checked={includeRentalCarReturn} onChange={(event) => { setIncludeRentalCarReturn(event.target.checked); setItineraryResult(null) }} /><span>レンタカー返却時間を加算</span></label>
+                              {includeRentalCarReturn && <label className="airport-time-input" htmlFor="rental-return-minutes">返却時間（分）<input id="rental-return-minutes" type="number" min="0" step="1" value={rentalCarReturnMinutes} onChange={(event) => { setRentalCarReturnMinutes(nonNegativeMinutesFromInput(event.target.value)); setItineraryResult(null) }} /></label>}
+                            </div>
+                          </>
+                        )}
+                        <p className="airport-time-disclaimer">初期値は公式案内に基づく確定値ではありません。実際の便・施設の案内を確認してください。</p>
+                      </div>
+                    </details>
+                    <p className="airport-budget-hint">使える時間は空港関連時間を含む全体の時間枠です。設定した空港時間を行程に一度加算して候補を判定します。</p>
+                  </div>
+                )}
                 <div className="home-settings-row">
                   <label className="home-field home-setting-field" htmlFor="home-duration"><span><Timer size={18} /> 使える時間</span>
                   <select id="home-duration" value={duration} onChange={(event) => { setDuration(Number(event.target.value)); setItineraryResult(null) }}>
@@ -511,8 +566,8 @@ function App() {
                     ))}
                   </div>
                 </div>
-                <p className="home-planner-note">移動時間は試作用の仮値です。空港手続き・レンタカー返却時間は別途必要です。搭乗に間に合うことは保証しません。</p>
-                <button className="home-search-card" type="button" onClick={() => { setItineraryResult(calculateItineraries({ spots, originId: originLocationId, destinationId: destinationLocationId, availableMinutes: duration, reserveMinutes, mode: transportMode, pace: travelPace })); setSearchSubmitted(true); setFocusResultsHeading(true); setItinerarySearchOpen(true) }}>
+                <p className="home-planner-note">移動時間と空港関連時間は試作用の仮値です。実際の手続き時間を確認してください。搭乗に間に合うことは保証しません。</p>
+                <button className="home-search-card" type="button" onClick={() => { setItineraryResult(calculateItineraries({ spots, originId: originLocationId, destinationId: destinationLocationId, availableMinutes: duration, reserveMinutes, mode: transportMode, pace: travelPace, airportTimes: { arrivalPreparationMinutes: includeArrivalPreparation ? arrivalPreparationMinutes : 0, boardingPreparationMinutes: includeBoardingPreparation ? boardingPreparationMinutes : 0, rentalCarReturnMinutes: includeRentalCarReturn ? rentalCarReturnMinutes : 0 } })); setSearchSubmitted(true); setFocusResultsHeading(true); setItinerarySearchOpen(true) }}>
                   <span className="home-search-icon"><Search size={21} /></span>
                   <span><strong>おすすめスポットを探す</strong><small>移動・滞在・予備時間で絞り込みます</small></span>
                   <ArrowRight size={19} />
@@ -530,13 +585,21 @@ function App() {
             <div className="itinerary-summary">
               <p className="itinerary-route">{origin} → {registeredLocations.find((location) => location.id === destinationLocationId)?.name ?? '最終目的地'} ・ {transportModeOptions.find((option) => option.value === transportMode)?.label} ・ {duration}分</p>
               <p className="itinerary-summary-time">旅行ペース：{travelPaceLabels[travelPace]} <span aria-hidden="true">・</span> 使える時間 {duration}分 <span aria-hidden="true">・</span> 予備時間 {reserveMinutes}分</p>
+              {itineraryResult.airportTimeBreakdown.totalMinutes > 0 && (
+                <div className="airport-result-breakdown" aria-label={`空港関連時間の合計${itineraryResult.airportTimeBreakdown.totalMinutes}分`}>
+                  {itineraryResult.airportTimeBreakdown.arrivalPreparationMinutes > 0 && <span>到着後の準備 {itineraryResult.airportTimeBreakdown.arrivalPreparationMinutes}分</span>}
+                  {itineraryResult.airportTimeBreakdown.boardingPreparationMinutes > 0 && <span>搭乗準備 {itineraryResult.airportTimeBreakdown.boardingPreparationMinutes}分</span>}
+                  {itineraryResult.airportTimeBreakdown.rentalCarReturnMinutes > 0 && <span>レンタカー返却 {itineraryResult.airportTimeBreakdown.rentalCarReturnMinutes}分</span>}
+                  <strong>空港関連 合計 {itineraryResult.airportTimeBreakdown.totalMinutes}分</strong>
+                </div>
+              )}
               <button className="itinerary-change-button" type="button" onClick={() => window.history.back()}>条件変更</button>
             </div>
             <div className="home-results-heading">
               <h2>立ち寄り候補</h2>
               <span aria-label={`候補${itineraryResult.suggestions.length}件`}>{itineraryResult.suggestions.length}件</span>
             </div>
-            <p className="estimate-disclaimer">旅行ペースと予備時間は試作用の暫定設定です。移動時間は未実測の仮登録値（公式経路未確認）です。空港手続き等の時間は含まず、航空便への搭乗に間に合うことを保証しません。</p>
+            <p className="estimate-disclaimer">旅行ペース・予備時間・空港関連時間は試作用の暫定設定です。移動時間は未実測の仮登録値（公式経路未確認）です。空港時間は公式案内に基づく確定値ではなく、航空便への搭乗に間に合うことを保証しません。</p>
             {itineraryResult.suggestions.length ? (
               <div className="spot-grid itinerary-grid">
                 {itineraryResult.suggestions.map((suggestion, index) => (
@@ -1295,6 +1358,10 @@ function SpotCard({ spot, index, favorite, genre, itinerary, onFavorite, onOpen 
             <div><span>滞在（{travelPaceLabels[itinerary.pace]}）</span><strong>{itinerary.stayMinutes}分</strong></div>
             <div><span>目的地まで</span><strong>{itinerary.returnMinutes}分</strong></div>
             <div><span>予備時間</span><strong>{itinerary.reserveMinutes}分</strong></div>
+            {itinerary.airportTimeBreakdown.arrivalPreparationMinutes > 0 && <div><span>到着後の準備</span><strong>{itinerary.airportTimeBreakdown.arrivalPreparationMinutes}分</strong></div>}
+            {itinerary.airportTimeBreakdown.boardingPreparationMinutes > 0 && <div><span>搭乗準備</span><strong>{itinerary.airportTimeBreakdown.boardingPreparationMinutes}分</strong></div>}
+            {itinerary.airportTimeBreakdown.rentalCarReturnMinutes > 0 && <div><span>レンタカー返却</span><strong>{itinerary.airportTimeBreakdown.rentalCarReturnMinutes}分</strong></div>}
+            {itinerary.airportTimeBreakdown.totalMinutes > 0 && <div><span>空港関連合計</span><strong>{itinerary.airportTimeBreakdown.totalMinutes}分</strong></div>}
             <div className="itinerary-total"><span>合計</span><strong>{itinerary.totalMinutes}分</strong></div>
             <div className="itinerary-remaining"><span>残り</span><strong>{itinerary.remainingMinutes}分</strong></div>
             <p>{itinerary.reason} 推奨{itinerary.recommendedStayMinutes}分を{travelPaceLabels[itinerary.pace]}の設定で調整しています。</p>

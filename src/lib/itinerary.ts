@@ -17,6 +17,33 @@ export const stayAdjustmentPercentByPace: Record<TravelPace, number> = {
 
 export const defaultTravelPace: TravelPace = 'standard'
 
+export const defaultAirportTimeMinutes = {
+  arrivalPreparation: 30,
+  boardingPreparation: 60,
+  rentalCarReturn: 30,
+} as const
+
+export type AirportTimeSettings = {
+  arrivalPreparationMinutes?: number
+  boardingPreparationMinutes?: number
+  rentalCarReturnMinutes?: number
+}
+
+export type AirportTimeBreakdown = Required<AirportTimeSettings> & { totalMinutes: number }
+
+export function resolveAirportTimeBreakdown(originId: string, destinationId: string, settings: AirportTimeSettings = {}): AirportTimeBreakdown {
+  const safeMinutes = (minutes: number | undefined) => typeof minutes === 'number' && Number.isFinite(minutes) && minutes > 0 ? Math.floor(minutes) : 0
+  const arrivalPreparationMinutes = originId === 'yamaguchi-ube-airport' ? safeMinutes(settings.arrivalPreparationMinutes) : 0
+  const boardingPreparationMinutes = destinationId === 'yamaguchi-ube-airport' ? safeMinutes(settings.boardingPreparationMinutes) : 0
+  const rentalCarReturnMinutes = destinationId === 'yamaguchi-ube-airport' ? safeMinutes(settings.rentalCarReturnMinutes) : 0
+  return {
+    arrivalPreparationMinutes,
+    boardingPreparationMinutes,
+    rentalCarReturnMinutes,
+    totalMinutes: arrivalPreparationMinutes + boardingPreparationMinutes + rentalCarReturnMinutes,
+  }
+}
+
 export type TravelSegment = {
   kind: 'walk' | 'vehicle' | 'wait' | 'transfer'
   minutes: number
@@ -62,6 +89,7 @@ export type ItinerarySuggestion = {
   stayMinutes: number
   returnMinutes: number
   reserveMinutes: number
+  airportTimeBreakdown: AirportTimeBreakdown
   totalMinutes: number
   remainingMinutes: number
   reason: string
@@ -73,6 +101,7 @@ export type ItineraryCalculation = {
   routesAvailable: number
   routesMissing: number
   routesOverTime: number
+  airportTimeBreakdown: AirportTimeBreakdown
 }
 
 export const registeredLocations: RegisteredLocation[] = [
@@ -140,6 +169,7 @@ export function calculateItineraries({
   reserveMinutes,
   mode,
   pace = defaultTravelPace,
+  airportTimes = {},
 }: {
   spots: Spot[]
   originId: string
@@ -148,11 +178,13 @@ export function calculateItineraries({
   reserveMinutes: number
   mode: TransportMode
   pace?: TravelPace
+  airportTimes?: AirportTimeSettings
 }): ItineraryCalculation {
   const suggestions: ItinerarySuggestion[] = []
   let routesAvailable = 0
   let routesMissing = 0
   let routesOverTime = 0
+  const airportTimeBreakdown = resolveAirportTimeBreakdown(originId, destinationId, airportTimes)
 
   for (const spot of spots) {
     const outbound = getOutboundEstimate(originId, spot.city, mode)
@@ -164,7 +196,7 @@ export function calculateItineraries({
 
     routesAvailable += 1
     const stayMinutes = adjustedStayMinutes(spot.stayMinutes, spot.minimumStayMinutes, pace)
-    const totalMinutes = outbound.minutes + stayMinutes + returning.minutes + reserveMinutes
+    const totalMinutes = outbound.minutes + stayMinutes + returning.minutes + reserveMinutes + airportTimeBreakdown.totalMinutes
     const remainingMinutes = availableMinutes - totalMinutes
     if (remainingMinutes < 0) {
       routesOverTime += 1
@@ -183,6 +215,7 @@ export function calculateItineraries({
       stayMinutes,
       returnMinutes: returning.minutes,
       reserveMinutes,
+      airportTimeBreakdown,
       totalMinutes,
       remainingMinutes,
       reason,
@@ -191,5 +224,5 @@ export function calculateItineraries({
   }
 
   suggestions.sort((first, second) => Number(second.spot.localPick) - Number(first.spot.localPick) || first.totalMinutes - second.totalMinutes)
-  return { suggestions, routesAvailable, routesMissing, routesOverTime }
+  return { suggestions, routesAvailable, routesMissing, routesOverTime, airportTimeBreakdown }
 }

@@ -2720,6 +2720,28 @@ select:focus-visible {
   border-radius: 14px;
   background: #fff;
 }
+.route-card-with-swap { position: relative; isolation: isolate; }
+.route-swap-button {
+  appearance: none;
+  -webkit-appearance: none;
+  position: absolute;
+  z-index: 5;
+  top: 50%;
+  right: 12px;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  transform: translateY(-50%);
+  place-items: center;
+  border: 1px solid #cfd0e5;
+  border-radius: 50%;
+  background: #fff;
+  color: #282991;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.route-swap-button:hover { background: #f5f5f8; }
+.route-swap-button:focus-visible { outline: 3px solid #9494f6; outline-offset: 2px; }
 .route-select-card::before {
   position: absolute;
   z-index: 1;
@@ -2733,7 +2755,7 @@ select:focus-visible {
 .route-select-card::after {
   position: absolute;
   top: 50%;
-  right: 12px;
+  right: 34px;
   left: 48px;
   border-top: 1px solid #e8e8ef;
   content: "";
@@ -2747,7 +2769,7 @@ select:focus-visible {
   align-items: center;
   min-width: 0;
   gap: 10px;
-  padding: 8px 12px;
+  padding: 8px 58px 8px 12px;
   cursor: pointer;
 }
 .route-stop-icon { display: grid; width: 32px; height: 32px; place-items: center; background: #fff; color: #282991; }
@@ -2814,6 +2836,40 @@ select:focus-visible {
 .travel-pace-choice.selected { border-color: #282991; background: #282991; color: #fff; }
 .travel-pace-choice:focus-visible { outline: 3px solid #9494f6; outline-offset: 2px; }
 .home-pace-note { margin: -2px 0 0; color: #626379; font-size: 11px; line-height: 1.4; }
+.airport-time-section { display: grid; gap: 5px; }
+.airport-time-settings { overflow: hidden; border: 1px solid #e0e1ed; border-radius: 11px; background: #fff; }
+.airport-time-settings summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  color: #282991;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+.airport-time-settings summary::-webkit-details-marker { display: none; }
+.airport-time-summary-end { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; }
+.airport-time-settings summary small { color: #66677d; font-size: 11px; font-weight: 500; }
+.airport-time-chevron { color: #282991; }
+.airport-time-chevron-open, .airport-time-settings[open] .airport-time-chevron-closed { display: none; }
+.airport-time-settings[open] .airport-time-chevron-open { display: block; }
+.airport-time-settings[open] summary { border-bottom: 1px solid #e8e8ef; }
+.airport-time-settings summary:focus-visible { outline: 3px solid #9494f6; outline-offset: -3px; }
+.airport-time-options { display: grid; gap: 6px; padding: 8px 12px 10px; }
+.airport-time-option { display: grid; gap: 4px; }
+.airport-time-toggle { display: flex; align-items: center; gap: 9px; min-height: 44px; color: #30314c; font-size: 13px; font-weight: 600; cursor: pointer; }
+.airport-time-toggle input { width: 19px; height: 19px; margin: 0; accent-color: #282991; }
+.airport-time-toggle:focus-within { outline: 2px solid #9494f6; outline-offset: 1px; border-radius: 5px; }
+.airport-time-input { display: flex; align-items: center; gap: 8px; padding-left: 28px; color: #56576d; font-size: 12px; }
+.airport-time-input input { width: 100px; min-height: 44px; padding: 7px 9px; border: 1px solid #d9daea; border-radius: 8px; color: #282991; font: 600 15px/1.2 var(--sans); }
+.airport-time-disclaimer { margin: 1px 0 0; color: #5d5e74; font-size: 11px; line-height: 1.45; }
+.airport-budget-hint { margin: 0; color: #56576d; font-size: 11px; line-height: 1.45; }
+.airport-result-breakdown { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; color: #494a62; font-size: 12px; line-height: 1.4; }
+.airport-result-breakdown strong { color: #282991; font-size: 12px; }
 .transport-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .transport-field > span { color: #282991; font-size: 14px; }
 .transport-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -2931,11 +2987,14 @@ select:focus-visible {
   .home-form { gap: 12px; }
   .route-select-card { height: 132px; }
   .route-select-card::before { left: 28px; }
-  .route-stop-field { grid-template-columns: 36px minmax(0, 1fr) 24px; gap: 10px; padding: 8px 12px; }
+  .route-stop-field { grid-template-columns: 36px minmax(0, 1fr) 24px; gap: 10px; padding: 8px 58px 8px 12px; }
   .route-stop-field select { min-height: 38px; font-size: 16px; }
   .home-settings-row { gap: 8px; }
   .home-setting-field { padding: 9px; font-size: 12px; }
   .home-setting-field select { min-height: 46px; padding-inline: 8px; font-size: 15px; }
+  .airport-time-options { padding-inline: 10px; }
+  .airport-time-toggle { font-size: 12px; }
+  .airport-result-breakdown { font-size: 11px; }
   .travel-pace-options { gap: 6px; }
   .travel-pace-choice { min-height: 44px; gap: 5px; padding-inline: 5px; font-size: 12px; }
   .transport-options { gap: 6px; }
@@ -2953,7 +3012,7 @@ select:focus-visible {
 
 @media (max-width: 380px) {
   .main-layout.home-main { padding-inline: 12px; }
-  .route-stop-field { gap: 7px; padding-inline: 9px; }
+  .route-stop-field { gap: 7px; padding-right: 58px; padding-left: 9px; }
   .travel-pace-options { gap: 4px; }
   .travel-pace-choice { gap: 4px; font-size: 11px; }
   .transport-options { gap: 4px; }
