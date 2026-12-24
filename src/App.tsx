@@ -1,10 +1,11 @@
 import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronRight, Compass, ExternalLink, Heart, House, ImagePlus, Landmark, Leaf, ListPlus, MapPin, Pencil, Plus, Save, Search, Sparkles, Timer, Trash2, UserRound, UtensilsCrossed, Waves, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUp, Bike, BusFront, CarFront, CarTaxiFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Compass, ExternalLink, Footprints, Heart, House, ImagePlus, Landmark, Leaf, ListPlus, MapPin, Pencil, Plus, Save, Search, Sparkles, Timer, TrainFront, Trash2, UserRound, UtensilsCrossed, Waves, X } from 'lucide-react'
 import { createBackup, parseBackupJson, restoreBackup, type BackupPreview, type CityId, type Genre, type Spot, type VisitRecord } from './lib/backup'
+import { calculateItineraries, defaultReserveMinutes, registeredLocations, reserveMinuteChoices, type ItineraryCalculation, type ItinerarySuggestion, type TransportMode } from './lib/itinerary'
 import './App.css'
 
 type View = 'home' | 'spots' | 'favorites' | 'mypage' | 'manage'
-type AppScreen = { view: View; searchSubmitted: boolean; selectedId: string | null }
+type AppScreen = { view: View; searchSubmitted: boolean; selectedId: string | null; itinerarySearchOpen: boolean; scrollY: number }
 
 function readAppScreen(value: unknown): AppScreen | null {
   if (typeof value !== 'object' || value === null || !('yamaguchiPlusOne' in value)) return null
@@ -15,11 +16,17 @@ function readAppScreen(value: unknown): AppScreen | null {
   if (typeof screen.searchSubmitted !== 'boolean') return null
   if (screen.selectedId !== null && typeof screen.selectedId !== 'string') return null
 
-  return { view: screen.view === 'discover' ? 'spots' : screen.view, searchSubmitted: screen.searchSubmitted, selectedId: screen.selectedId }
+  return {
+    view: screen.view === 'discover' ? 'spots' : screen.view,
+    searchSubmitted: screen.searchSubmitted,
+    selectedId: screen.selectedId,
+    itinerarySearchOpen: 'itinerarySearchOpen' in screen && screen.itinerarySearchOpen === true,
+    scrollY: 'scrollY' in screen && typeof screen.scrollY === 'number' ? screen.scrollY : 0,
+  }
 }
 
 function appScreenKey(screen: AppScreen) {
-  return `${screen.view}:${screen.searchSubmitted}:${screen.selectedId ?? ''}`
+  return `${screen.view}:${screen.searchSubmitted}:${screen.selectedId ?? ''}:${screen.itinerarySearchOpen}`
 }
 
 const cityNames: Record<CityId, string> = {
@@ -83,6 +90,14 @@ const defaultSpots: Spot[] = [
 
 const genres: Array<Genre | '指定なし'> = ['指定なし', '歴史・文化', '自然', '温泉', 'グルメ']
 const durationOptions = [15, 30, 60, 120, 240]
+const transportModeOptions = [
+  { value: 'car', label: '車・レンタカー', Icon: CarFront },
+  { value: 'bus', label: 'バス', Icon: BusFront },
+  { value: 'train', label: '電車', Icon: TrainFront },
+  { value: 'taxi', label: 'タクシー', Icon: CarTaxiFront },
+  { value: 'walk', label: '徒歩', Icon: Footprints },
+  { value: 'bicycle', label: '自転車', Icon: Bike },
+] as const
 const spotStorageKey = 'yamaguchi-plus-one:spots'
 const favoriteStorageKey = 'yamaguchi-plus-one:favorites'
 const visitStorageKey = 'yamaguchi-plus-one:visits'
@@ -196,14 +211,19 @@ async function compressSpotPhoto(file: File): Promise<string> {
 
 function App() {
   const [origin, setOrigin] = useState('山口宇部空港')
+  const [originLocationId, setOriginLocationId] = useState('yamaguchi-ube-airport')
   const [city, setCity] = useState<CityId>('yamaguchi')
-  const [finalDestination, setFinalDestination] = useState('山口市')
-  const [transportMode, setTransportMode] = useState('車')
+  const [destinationLocationId, setDestinationLocationId] = useState('shin-yamaguchi-station')
+  const [transportMode, setTransportMode] = useState<TransportMode>('car')
   const [spotArea, setSpotArea] = useState<CityId | 'all'>('all')
-  const [duration, setDuration] = useState(60)
+  const [duration, setDuration] = useState(120)
+  const [reserveMinutes, setReserveMinutes] = useState(defaultReserveMinutes)
   const [genre, setGenre] = useState<Genre | '指定なし'>('指定なし')
   const [view, setView] = useState<View>('home')
   const [searchSubmitted, setSearchSubmitted] = useState(false)
+  const [itinerarySearchOpen, setItinerarySearchOpen] = useState(false)
+  const [focusResultsHeading, setFocusResultsHeading] = useState(false)
+  const itineraryHeadingRef = useRef<HTMLHeadingElement | null>(null)
   const [keywordQuery, setKeywordQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(0)
@@ -213,7 +233,8 @@ function App() {
   const [spotStorageError, setSpotStorageError] = useState(false)
   const [favorites, setFavorites] = useState<string[]>(readFavorites)
   const [visitRecords, setVisitRecords] = useState<VisitRecord[]>(readVisitRecords)
-  const [initialScreen] = useState<AppScreen>(() => ({ view, searchSubmitted, selectedId }))
+  const [itineraryResult, setItineraryResult] = useState<ItineraryCalculation | null>(null)
+  const [initialScreen] = useState<AppScreen>(() => ({ view, searchSubmitted, selectedId, itinerarySearchOpen, scrollY: window.scrollY }))
   const lastHistoryScreenKey = useRef(appScreenKey(initialScreen))
 
   useEffect(() => {
@@ -229,8 +250,13 @@ function App() {
       setView(previousScreen.view)
       setSearchSubmitted(previousScreen.searchSubmitted)
       setSelectedId(previousScreen.selectedId)
+      setItinerarySearchOpen(previousScreen.itinerarySearchOpen)
       setSelectedPhotoIndex(0)
       setShowMorePairs(false)
+      window.requestAnimationFrame(() => {
+        window.scrollTo(0, previousScreen.scrollY)
+        if (previousScreen.itinerarySearchOpen) itineraryHeadingRef.current?.focus({ preventScroll: true })
+      })
     }
 
     window.addEventListener('popstate', restoreScreen)
@@ -238,7 +264,7 @@ function App() {
   }, [initialScreen])
 
   useEffect(() => {
-    const nextScreen: AppScreen = { view, searchSubmitted, selectedId }
+    const nextScreen: AppScreen = { view, searchSubmitted, selectedId, itinerarySearchOpen, scrollY: window.scrollY }
     const nextKey = appScreenKey(nextScreen)
     if (nextKey === lastHistoryScreenKey.current) return
 
@@ -246,7 +272,16 @@ function App() {
     const preservedState = typeof currentState === 'object' && currentState !== null ? currentState : {}
     window.history.pushState({ ...preservedState, yamaguchiPlusOne: nextScreen }, '')
     lastHistoryScreenKey.current = nextKey
-  }, [view, searchSubmitted, selectedId])
+  }, [view, searchSubmitted, selectedId, itinerarySearchOpen])
+
+  useEffect(() => {
+    if (!focusResultsHeading) return
+    window.requestAnimationFrame(() => {
+      window.scrollTo(0, 0)
+      itineraryHeadingRef.current?.focus({ preventScroll: true })
+      setFocusResultsHeading(false)
+    })
+  }, [focusResultsHeading])
 
   useEffect(() => {
     window.localStorage.setItem(favoriteStorageKey, JSON.stringify(favorites))
@@ -316,6 +351,17 @@ function App() {
     setShowMorePairs(false)
   }
 
+  function rememberCurrentScrollPosition() {
+    const currentState = window.history.state
+    const currentScreen = readAppScreen(currentState)
+    if (!currentScreen) return
+    const preservedState = typeof currentState === 'object' && currentState !== null ? currentState : {}
+    window.history.replaceState({
+      ...preservedState,
+      yamaguchiPlusOne: { ...currentScreen, scrollY: window.scrollY },
+    }, '')
+  }
+
   function changeSpotPhoto(direction: number) {
     if (selectedPhotos.length < 2) return
     setSelectedPhotoIndex((current) => (current + direction + selectedPhotos.length) % selectedPhotos.length)
@@ -356,12 +402,12 @@ function App() {
 
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <a className="topbar-brand" href="#top" onClick={(event) => { event.preventDefault(); setView('home'); setSelectedId(null) }}>
+      <header className={view === 'home' && !selectedSpot ? 'topbar home-topbar' : 'topbar'}>
+        <a className="topbar-brand" href="#top" onClick={(event) => { event.preventDefault(); setView('home'); setItinerarySearchOpen(false); setSelectedId(null) }}>
           やまぐち<span className="brand-plus">＋</span>1<small>（仮称）</small>
         </a>
         <nav className="main-nav" aria-label="メインメニュー">
-          <button className={view === 'home' ? 'nav-button active' : 'nav-button'} aria-current={view === 'home' ? 'page' : undefined} onClick={() => { setView('home'); setSelectedId(null) }}>
+          <button className={view === 'home' ? 'nav-button active' : 'nav-button'} aria-current={view === 'home' ? 'page' : undefined} onClick={() => { setView('home'); setItinerarySearchOpen(false); setSelectedId(null) }}>
             <House size={17} /> ホーム
           </button>
           <button className={view === 'spots' ? 'nav-button active' : 'nav-button'} aria-current={view === 'spots' ? 'page' : undefined} onClick={() => { setView('spots'); setSearchSubmitted(false); setSelectedId(null) }}>
@@ -376,49 +422,122 @@ function App() {
         </nav>
       </header>
 
-      <main id="top" className="main-layout">
-        {view === 'home' && !selectedSpot && (
+      <main id="top" className={view === 'home' && !selectedSpot ? 'main-layout home-main' : 'main-layout'}>
+        {view === 'home' && !selectedSpot && !itinerarySearchOpen && (
           <section className="home-panel" aria-labelledby="home-title">
             <div className="home-heading">
-              <p className="eyebrow">山口の旅</p>
               <h1 id="home-title">山口の旅に、もう1か所。</h1>
-              <p className="home-intro">行き先と空き時間を設定して、立ち寄り先を探しましょう。</p>
+              <p className="home-intro">あなたにぴったりの寄り道を。</p>
+            </div>
+            <div className="home-photo">
+              {spots[0]?.image && <img src={spots[0].image} alt="" />}
+              <span>写真はイメージです</span>
             </div>
             <div className="home-planner">
-              <div className="home-photo">
-                {spots[0]?.image && <img src={spots[0].image} alt="" />}
-                <span>写真はイメージです</span>
-              </div>
               <div className="home-form" aria-label="お出かけ条件">
-                <label className="home-field" htmlFor="home-origin"><span><MapPin size={18} /> 出発地</span>
-                  <input id="home-origin" value={origin} onChange={(event) => setOrigin(event.target.value)} placeholder="例：山口宇部空港" />
-                </label>
-                <label className="home-field" htmlFor="home-destination"><span><MapPin size={18} /> 最終目的地</span>
-                  <select id="home-destination" value={finalDestination} onChange={(event) => { setFinalDestination(event.target.value); const matchingCity = Object.entries(cityNames).find(([, name]) => name === event.target.value)?.[0]; if (matchingCity) setCity(matchingCity as CityId) }}>
-                    {Object.values(cityNames).map((name) => <option key={name} value={name}>{name}</option>)}
-                  </select>
-                </label>
-                <label className="home-field" htmlFor="home-duration"><span><Timer size={18} /> 使える時間</span>
-                  <select id="home-duration" value={duration} onChange={(event) => setDuration(Number(event.target.value))}>
+                <div className="route-select-card" role="group" aria-label="出発地と最終目的地">
+                  <label className="route-stop-field" htmlFor="home-origin">
+                    <span className="route-stop-icon"><Circle size={21} aria-hidden="true" /></span>
+                    <span className="route-stop-copy"><span className="route-stop-label">出発地</span>
+                      <select id="home-origin" value={originLocationId} onChange={(event) => { const location = registeredLocations.find((item) => item.id === event.target.value); if (location) { setOriginLocationId(location.id); setOrigin(location.name); setItineraryResult(null) } }}>
+                        {registeredLocations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+                      </select>
+                    </span>
+                    <ChevronDown className="route-stop-chevron" size={20} aria-hidden="true" />
+                  </label>
+                  <label className="route-stop-field" htmlFor="home-destination">
+                    <span className="route-stop-icon"><MapPin size={21} aria-hidden="true" /></span>
+                    <span className="route-stop-copy"><span className="route-stop-label">最終目的地</span>
+                      <select id="home-destination" value={destinationLocationId} onChange={(event) => { const location = registeredLocations.find((item) => item.id === event.target.value); if (location) { setDestinationLocationId(location.id); if (location.areaCity) setCity(location.areaCity); setItineraryResult(null) } }}>
+                        {registeredLocations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+                      </select>
+                    </span>
+                    <ChevronDown className="route-stop-chevron" size={20} aria-hidden="true" />
+                  </label>
+                </div>
+                <div className="home-settings-row">
+                  <label className="home-field home-setting-field" htmlFor="home-duration"><span><Timer size={18} /> 使える時間</span>
+                  <select id="home-duration" value={duration} onChange={(event) => { setDuration(Number(event.target.value)); setItineraryResult(null) }}>
                     {durationOptions.map((minutes) => <option key={minutes} value={minutes}>{minutes < 60 ? `${minutes}分ほど` : `${minutes / 60}時間ほど`}</option>)}
                   </select>
-                </label>
-                <label className="home-field" htmlFor="home-transport"><span><Compass size={18} /> 移動手段</span>
-                  <select id="home-transport" value={transportMode} onChange={(event) => setTransportMode(event.target.value)}>
-                    <option>車</option><option>公共交通</option><option>徒歩</option>
-                  </select>
-                </label>
-                <p className="home-planner-note">移動時間を使った行程計算・空き時間の自動提案は準備中です。</p>
-                <button className="home-search-card" type="button" onClick={() => { setView('spots'); setSearchSubmitted(true); setSpotArea(city); setSelectedId(null) }}>
+                  </label>
+                  <label className="home-field home-setting-field" htmlFor="home-reserve"><span><Timer size={18} /> 予備時間</span>
+                    <select id="home-reserve" value={reserveMinutes} onChange={(event) => { setReserveMinutes(Number(event.target.value)); setItineraryResult(null) }}>
+                      {reserveMinuteChoices.map((minutes) => <option key={minutes} value={minutes}>{minutes}分{minutes === defaultReserveMinutes ? '（標準・暫定）' : ''}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <div className="home-field transport-field">
+                  <span id="home-transport-label"><Compass size={18} /> 移動手段</span>
+                  <div className="transport-options" role="radiogroup" aria-labelledby="home-transport-label">
+                    {transportModeOptions.map(({ value, label, Icon }) => (
+                      <button
+                        key={value}
+                        className={transportMode === value ? 'transport-choice selected' : 'transport-choice'}
+                        type="button"
+                        role="radio"
+                        aria-checked={transportMode === value}
+                        onClick={() => { setTransportMode(value as TransportMode); setItineraryResult(null) }}
+                      >
+                        <Icon size={23} aria-hidden="true" />
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="home-planner-note">移動時間は試作用の仮値です。空港手続き・レンタカー返却時間は別途必要です。搭乗に間に合うことは保証しません。</p>
+                <button className="home-search-card" type="button" onClick={() => { setItineraryResult(calculateItineraries({ spots, originId: originLocationId, destinationId: destinationLocationId, availableMinutes: duration, reserveMinutes, mode: transportMode })); setSearchSubmitted(true); setFocusResultsHeading(true); setItinerarySearchOpen(true) }}>
                   <span className="home-search-icon"><Search size={21} /></span>
-                  <span><strong>おすすめ観光スポットを探す</strong><small>スポット一覧から選べます</small></span>
+                  <span><strong>おすすめスポットを探す</strong><small>移動・滞在・予備時間で絞り込みます</small></span>
                   <ArrowRight size={19} />
                 </button>
               </div>
             </div>
-            <button className="home-favorites-link" type="button" onClick={() => { setView('favorites'); setSelectedId(null) }}>
-              <Heart size={17} /> 保存したお気に入りを見る <span>{favorites.length}</span>
-            </button>
+          </section>
+        )}
+        {view === 'home' && itinerarySearchOpen && itineraryResult && (
+          <section className="home-results-panel itinerary-screen" aria-live="polite" aria-labelledby="itinerary-results-title">
+            <div className="itinerary-screen-header">
+              <button className="itinerary-back-button" type="button" onClick={() => window.history.back()}><ArrowLeft size={19} />戻る</button>
+              <h1 id="itinerary-results-title" ref={itineraryHeadingRef} tabIndex={-1}>検索結果</h1>
+            </div>
+            <div className="itinerary-summary">
+              <p className="itinerary-route">{origin} → {registeredLocations.find((location) => location.id === destinationLocationId)?.name ?? '最終目的地'} ・ {transportModeOptions.find((option) => option.value === transportMode)?.label} ・ {duration}分</p>
+              <p className="itinerary-summary-time">使える時間 {duration}分 <span aria-hidden="true">・</span> 予備時間 {reserveMinutes}分</p>
+              <button className="itinerary-change-button" type="button" onClick={() => window.history.back()}>条件変更</button>
+            </div>
+            <div className="home-results-heading">
+              <h2>立ち寄り候補</h2>
+              <span aria-label={`候補${itineraryResult.suggestions.length}件`}>{itineraryResult.suggestions.length}件</span>
+            </div>
+            <p className="estimate-disclaimer">移動時間は試作用の仮登録値（未実測・公式経路未確認）です。予備時間は{reserveMinutes}分{reserveMinutes === 15 ? '（暫定値）' : ''}。航空便への搭乗に間に合うことを保証しません。</p>
+            {itineraryResult.suggestions.length ? (
+              <div className="spot-grid itinerary-grid">
+                {itineraryResult.suggestions.map((suggestion, index) => (
+                  <SpotCard
+                    key={suggestion.spot.id}
+                    spot={suggestion.spot}
+                    index={index}
+                    favorite={favorites.includes(suggestion.spot.id)}
+                    genre="指定なし"
+                    itinerary={suggestion}
+                    onFavorite={toggleFavorite}
+                    onOpen={(spotId) => { rememberCurrentScrollPosition(); setView('spots'); setSearchSubmitted(true); openSpot(spotId) }}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="itinerary-empty">
+                <h3>{itineraryResult.routesAvailable === 0
+                  ? itineraryResult.routesMissing > 0 ? 'この経路の移動時間は未登録です' : '観光スポットがありません'
+                  : '使える時間内の候補がありません'}</h3>
+                <p>{itineraryResult.routesAvailable === 0
+                  ? itineraryResult.routesMissing > 0
+                    ? `「${transportModeOptions.find((option) => option.value === transportMode)?.label}」は現在、選択した経路の移動時間データがありません。別の地点・移動手段を選んでください。`
+                    : 'スポット情報を追加すると、ここに候補が表示されます。'
+                  : '登録済み経路の候補はありますが、移動・滞在・予備時間の合計が使える時間を超えています。時間や地点を変更してください。'}</p>
+              </div>
+            )}
           </section>
         )}
         {view === 'spots' && !selectedSpot && (
@@ -617,7 +736,7 @@ function App() {
         )}
       </main>
       <nav className="mobile-tabbar" aria-label="ページ">
-        <button className={view === 'home' ? 'mobile-tab active' : 'mobile-tab'} aria-current={view === 'home' ? 'page' : undefined} onClick={() => { setView('home'); setSelectedId(null) }}>
+        <button className={view === 'home' ? 'mobile-tab active' : 'mobile-tab'} aria-current={view === 'home' ? 'page' : undefined} onClick={() => { setView('home'); setItinerarySearchOpen(false); setSelectedId(null) }}>
           <House size={19} /> ホーム
         </button>
         <button className={view === 'spots' ? 'mobile-tab active' : 'mobile-tab'} aria-current={view === 'spots' ? 'page' : undefined} onClick={() => { setView('spots'); setSearchSubmitted(false); setSelectedId(null) }}>
@@ -1120,7 +1239,7 @@ function SpotManager({ spots, favorites, visits, storageError, onSaveSpot, onDel
   )
 }
 
-function SpotCard({ spot, index, favorite, genre, onFavorite, onOpen }: { spot: Spot; index: number; favorite: boolean; genre: Genre | '指定なし'; onFavorite: (id: string) => void; onOpen: (id: string) => void }) {
+function SpotCard({ spot, index, favorite, genre, itinerary, onFavorite, onOpen }: { spot: Spot; index: number; favorite: boolean; genre: Genre | '指定なし'; itinerary?: ItinerarySuggestion; onFavorite: (id: string) => void; onOpen: (id: string) => void }) {
   const reason = genre !== '指定なし' && spot.genre === genre
     ? '選択ジャンルと一致'
     : spot.localPick ? '地域おすすめ（試作）' : 'エリア内の候補'
@@ -1143,6 +1262,17 @@ function SpotCard({ spot, index, favorite, genre, onFavorite, onOpen }: { spot: 
         <div className="card-title-row">
           <button className="spot-title" onClick={() => onOpen(spot.id)}>{spot.name}</button>
         </div>
+        {itinerary && (
+          <div className="itinerary-details">
+            <div><span>出発地から</span><strong>{itinerary.outboundMinutes}分</strong></div>
+            <div><span>スポット滞在</span><strong>{itinerary.stayMinutes}分</strong></div>
+            <div><span>目的地まで</span><strong>{itinerary.returnMinutes}分</strong></div>
+            <div><span>予備時間</span><strong>{itinerary.reserveMinutes}分</strong></div>
+            <div className="itinerary-total"><span>合計</span><strong>{itinerary.totalMinutes}分</strong></div>
+            <div className="itinerary-remaining"><span>残り</span><strong>{itinerary.remainingMinutes}分</strong></div>
+            <p>{itinerary.reason}</p>
+          </div>
+        )}
         <p className="card-summary">{spot.summary}</p>
         <button className="card-open" onClick={() => onOpen(spot.id)}>詳細を見る <ArrowRight size={15} /></button>
       </div>
