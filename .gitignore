@@ -11,6 +11,7 @@ node_modules
 dist
 dist-ssr
 *.local
+yamaguchi-plus-one-backup-*.json
 
 # Environment files; only the template is tracked
 .env*

@@ -1,9 +1,8 @@
 import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronRight, Compass, ExternalLink, Heart, ImagePlus, Landmark, Leaf, ListPlus, MapPin, Pencil, Plane, Plus, Save, Search, SlidersHorizontal, Sparkles, Timer, Trash2, UserRound, UtensilsCrossed, Waves, X } from 'lucide-react'
+import { createBackup, parseBackupJson, restoreBackup, type BackupPreview, type CityId, type Genre, type Spot, type VisitRecord } from './lib/backup'
 import './App.css'
 
-type CityId = 'yamaguchi' | 'mine' | 'nagato' | 'shimonoseki'
-type Genre = '歴史・文化' | '自然' | '温泉' | 'グルメ'
 type View = 'discover' | 'favorites' | 'mypage' | 'manage'
 type AppScreen = { view: View; searchSubmitted: boolean; selectedId: string | null }
 
@@ -21,32 +20,6 @@ function readAppScreen(value: unknown): AppScreen | null {
 
 function appScreenKey(screen: AppScreen) {
   return `${screen.view}:${screen.searchSubmitted}:${screen.selectedId ?? ''}`
-}
-
-type Spot = {
-  id: string
-  name: string
-  city: CityId
-  cityName: string
-  genre: Genre
-  stayMinutes: number
-  summary: string
-  keywords: string[]
-  openingHours?: string
-  closedDays?: string
-  price?: string
-  address?: string
-  infoSource?: string
-  localPick: boolean
-  pairIds: string[]
-  image: string
-  gallery?: string[]
-  imageTone: string
-}
-
-type VisitRecord = {
-  spotId: string
-  visitedAt: string
 }
 
 const cityNames: Record<CityId, string> = {
@@ -507,9 +480,24 @@ function App() {
           {view === 'manage' ? (
             <SpotManager
               spots={spots}
+              favorites={favorites}
+              visits={visitRecords}
               storageError={spotStorageError}
               onSaveSpot={saveSpot}
               onDeleteSpot={deleteSpot}
+              onRestoreData={(backup) => {
+                const result = restoreBackup(backup, window.localStorage, {
+                  spots: spotStorageKey,
+                  favorites: favoriteStorageKey,
+                  visits: visitStorageKey,
+                })
+                if (!result.ok) return result
+                setSpots(backup.spots.records)
+                setFavorites(backup.favorites)
+                setVisitRecords(backup.visits)
+                setSelectedId(null)
+                return result
+              }}
               onBack={() => setView('mypage')}
             />
           ) : view === 'mypage' ? (
@@ -762,9 +750,76 @@ function spotToDraft(spot: Spot): SpotDraft {
   }
 }
 
-function SpotManager({ spots, storageError, onSaveSpot, onDeleteSpot, onBack }: { spots: Spot[]; storageError: boolean; onSaveSpot: (spot: Spot) => boolean; onDeleteSpot: (spotId: string) => boolean; onBack: () => void }) {
+function SpotManager({ spots, favorites, visits, storageError, onSaveSpot, onDeleteSpot, onRestoreData, onBack }: { spots: Spot[]; favorites: string[]; visits: VisitRecord[]; storageError: boolean; onSaveSpot: (spot: Spot) => boolean; onDeleteSpot: (spotId: string) => boolean; onRestoreData: (backup: BackupPreview['backup']) => { ok: boolean; rollbackSucceeded: boolean }; onBack: () => void }) {
   const [form, setForm] = useState<{ id: string | null; draft: SpotDraft } | null>(null)
   const [notice, setNotice] = useState('')
+  const [restorePreview, setRestorePreview] = useState<BackupPreview | null>(null)
+
+  function exportBackup() {
+    try {
+      const backup = createBackup({
+        spots: {
+          origin: window.localStorage.getItem(spotStorageKey) === null ? 'defaults' : 'localStorage',
+          records: spots,
+        },
+        favorites,
+        visits,
+      })
+      const json = JSON.stringify(backup, null, 2)
+      parseBackupJson(json)
+      const blob = new Blob([json], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      const timestamp = backup.exportedAt.replace(/[:.]/g, '-')
+      link.href = url
+      link.download = `yamaguchi-plus-one-backup-${timestamp}.json`
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 0)
+      setNotice(`バックアップを保存しました（スポット${spots.length}件、写真を含むJSON）。`)
+    } catch {
+      setNotice('バックアップを作成できませんでした。ブラウザーの状態を確認してください。')
+    }
+  }
+
+  async function inspectBackup(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    input.value = ''
+    if (!file) return
+
+    try {
+      const preview = parseBackupJson(await file.text())
+      setRestorePreview(preview)
+      setNotice('バックアップ内容を検証しました。内容を確認してから復元してください。')
+    } catch (error) {
+      setRestorePreview(null)
+      setNotice(error instanceof Error ? error.message : 'バックアップを検証できませんでした。')
+    }
+  }
+
+  function applyRestore() {
+    if (!restorePreview) return
+    const { backup } = restorePreview
+    const confirmed = window.confirm(
+      `現在のスポット・お気に入り・訪問記録をバックアップ内容で置き換えます。\n\n` +
+      `バックアップ日時: ${new Date(backup.exportedAt).toLocaleString('ja-JP')}\n` +
+      `スポット: ${backup.spots.records.length}件 / お気に入り: ${backup.favorites.length}件 / 訪問記録: ${backup.visits.length}件\n\n` +
+      '復元を実行しますか？',
+    )
+    if (!confirmed) return
+
+    const result = onRestoreData(backup)
+    if (!result.ok) {
+      setNotice(result.rollbackSucceeded
+        ? '復元に失敗しました。復元前のデータに戻しました。空き容量を確認してください。'
+        : '復元と復旧の両方で問題が発生しました。ページを閉じず、現在のデータを確認してください。')
+      return
+    }
+
+    setRestorePreview(null)
+    setForm(null)
+    setNotice('バックアップを復元しました。')
+  }
 
   function updateDraft<Key extends keyof SpotDraft>(key: Key, value: SpotDraft[Key]) {
     setForm((current) => current ? { ...current, draft: { ...current.draft, [key]: value } } : current)
@@ -903,6 +958,40 @@ function SpotManager({ spots, storageError, onSaveSpot, onDeleteSpot, onBack }: 
       </div>
       {storageError && <p className="manager-notice is-error" role="alert">保存容量が不足しているため変更を保存できません。写真を小さくするか、不要なスポットを削除してください。</p>}
       {notice && <p className="manager-notice" role="status">{notice}</p>}
+
+      <section className="manager-backup" aria-labelledby="manager-backup-title">
+        <div>
+          <h3 id="manager-backup-title">バックアップ</h3>
+          <p>スポット・写真・お気に入り・訪問記録をこの端末へJSON保存します。クラウドには保存しません。</p>
+        </div>
+        <div className="manager-backup-actions">
+          <button className="manager-cancel-button" type="button" onClick={exportBackup}>JSONを書き出す</button>
+          <label className="manager-cancel-button manager-backup-file">
+            JSONを選択
+            <input type="file" accept="application/json,.json" onChange={inspectBackup} />
+          </label>
+        </div>
+        {restorePreview && (
+          <div className="manager-backup-preview">
+            <p>
+              検証済み: {new Date(restorePreview.backup.exportedAt).toLocaleString('ja-JP')} ・
+              {restorePreview.backup.spots.origin === 'defaults' ? '初期データ由来' : 'localStorage保存状態'} ・
+              スポット{restorePreview.backup.spots.records.length}件 ・
+              お気に入り{restorePreview.backup.favorites.length}件 ・
+              訪問記録{restorePreview.backup.visits.length}件 ・
+              {(restorePreview.byteLength / 1024).toFixed(1)}KB
+            </p>
+            <p>
+              対象スポット: {restorePreview.backup.spots.records.slice(0, 5).map((spot) => spot.name).join('、') || 'なし'}
+              {restorePreview.backup.spots.records.length > 5 && `、ほか${restorePreview.backup.spots.records.length - 5}件`}
+            </p>
+            <div className="manager-backup-actions">
+              <button className="manager-cancel-button" type="button" onClick={() => setRestorePreview(null)}>取り消す</button>
+              <button className="manager-add-button" type="button" onClick={applyRestore}>確認して復元</button>
+            </div>
+          </div>
+        )}
+      </section>
 
       {form && (
         <form className="spot-editor" onSubmit={saveDraft}>
