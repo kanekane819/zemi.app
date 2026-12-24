@@ -1,3 +1,5 @@
+import { isFacilityInfo, normalizeFacilityInfo, type FacilityInfo } from './facilities'
+
 export type CityId = 'yamaguchi' | 'mine' | 'nagato' | 'shimonoseki'
 export type Genre = '歴史・文化' | '自然' | '温泉' | 'グルメ'
 
@@ -21,6 +23,7 @@ export type Spot = {
   image: string
   gallery?: string[]
   imageTone: string
+  facilityInfo?: FacilityInfo
 }
 
 export type VisitRecord = {
@@ -93,6 +96,7 @@ function validateSpot(value: unknown): value is Spot {
   if (typeof value.imageTone !== 'string') return false
 
   return optionalStringFields.every((field) => value[field] === undefined || typeof value[field] === 'string')
+    && (value.facilityInfo === undefined || isFacilityInfo(value.facilityInfo))
 }
 
 function validateBackup(value: unknown): value is AppBackup {
@@ -128,7 +132,7 @@ export function createBackup(input: Omit<AppBackup, 'format' | 'version' | 'expo
     exportedAt: input.exportedAt ?? new Date().toISOString(),
     spots: {
       origin: input.spots.origin,
-      records: input.spots.records.map((spot) => ({ ...spot, keywords: [...spot.keywords], pairIds: [...spot.pairIds], gallery: spot.gallery ? [...spot.gallery] : undefined })),
+      records: input.spots.records.map((spot) => ({ ...spot, keywords: [...spot.keywords], pairIds: [...spot.pairIds], gallery: spot.gallery ? [...spot.gallery] : undefined, facilityInfo: normalizeFacilityInfo(spot.facilityInfo) })),
     },
     favorites: [...input.favorites],
     visits: input.visits.map((visit) => ({ ...visit })),
@@ -147,7 +151,11 @@ export function parseBackupJson(json: string): BackupPreview {
     throw new Error('形式バージョン、必須項目、ID、写真、関連データのいずれかが不正です。')
   }
 
-  return { backup: parsed, byteLength: new TextEncoder().encode(json).byteLength }
+  const compatibleBackup: AppBackup = {
+    ...parsed,
+    spots: { ...parsed.spots, records: parsed.spots.records.map((spot) => ({ ...spot, facilityInfo: normalizeFacilityInfo(spot.facilityInfo) })) },
+  }
+  return { backup: compatibleBackup, byteLength: new TextEncoder().encode(json).byteLength }
 }
 
 export function restoreBackup(backup: AppBackup, storage: StorageLike, keys: BackupKeys): RestoreResult {

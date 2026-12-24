@@ -1,6 +1,7 @@
 import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from 'react'
-import { ArrowDownUp, ArrowLeft, ArrowRight, ArrowUp, Bike, BusFront, CarFront, CarTaxiFront, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, Compass, Coffee, ExternalLink, Footprints, Heart, House, ImagePlus, Landmark, Leaf, ListPlus, MapPin, Pencil, Plus, Save, Search, Sparkles, Timer, TrainFront, Trash2, UserRound, UtensilsCrossed, Waves, X, Zap } from 'lucide-react'
+import { ArrowDownUp, ArrowLeft, ArrowRight, ArrowUp, Baby, Bike, BusFront, CarFront, CarTaxiFront, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, CircleHelp, Compass, Coffee, ExternalLink, Footprints, Heart, House, ImagePlus, Landmark, Leaf, ListPlus, MapPin, ParkingCircle, Pencil, Plus, Save, Search, Sparkles, Timer, TrainFront, Trash2, TriangleAlert, UserRound, UtensilsCrossed, Waves, X, Zap } from 'lucide-react'
 import { createBackup, parseBackupJson, restoreBackup, type BackupPreview, type CityId, type Genre, type Spot, type VisitRecord } from './lib/backup'
+import { emptyFacilityInfo, facilityDefinitions, facilityStatusLabels, normalizeFacilityInfo, type FacilityEntry, type FacilityInfo, type FacilityKey, type FacilityStatus } from './lib/facilities'
 import { calculateItineraries, defaultAirportTimeMinutes, defaultReserveMinutes, defaultTravelPace, registeredLocations, reserveMinuteChoices, reserveMinutesByPace, stayAdjustmentPercentByPace, travelPaceLabels, type ItineraryCalculation, type ItinerarySuggestion, type TransportMode, type TravelPace } from './lib/itinerary'
 import './App.css'
 
@@ -115,7 +116,7 @@ function nonNegativeMinutesFromInput(value: string) {
 function readSpots(): Spot[] {
   try {
     const stored = window.localStorage.getItem(spotStorageKey)
-    if (!stored) return defaultSpots
+    if (!stored) return defaultSpots.map((spot) => ({ ...spot, facilityInfo: emptyFacilityInfo() }))
 
     const parsed: unknown = JSON.parse(stored)
     if (!Array.isArray(parsed)) return defaultSpots
@@ -137,7 +138,7 @@ function readSpots(): Spot[] {
         && typeof spot.image === 'string'
         && (spot.gallery === undefined || (Array.isArray(spot.gallery) && spot.gallery.every((photo) => typeof photo === 'string')))
         && typeof spot.imageTone === 'string'
-    })
+    }).map((spot) => ({ ...spot, facilityInfo: normalizeFacilityInfo(spot.facilityInfo) }))
   } catch {
     return defaultSpots
   }
@@ -194,6 +195,7 @@ type SpotDraft = {
   image: string
   gallery: string[]
   galleryUrl: string
+  facilityInfo: FacilityInfo
 }
 
 async function compressSpotPhoto(file: File): Promise<string> {
@@ -773,6 +775,48 @@ function App() {
                     ))}
                   </dl>
                 )}
+                {(() => {
+                  const facilityInfo = normalizeFacilityInfo(selectedSpot.facilityInfo)
+                  const present = facilityDefinitions.filter(({ key, group }) => group === 'support' && facilityInfo[key].status === 'present')
+                  const barriers = facilityDefinitions.filter(({ key, group }) => group === 'barrier' && facilityInfo[key].status === 'present')
+                  const unconfirmedCount = facilityDefinitions.filter(({ key }) => facilityInfo[key].status === 'unconfirmed').length
+                  const allUnconfirmed = unconfirmedCount === facilityDefinitions.length
+                  return (
+                    <section className="facility-detail" aria-labelledby="facility-detail-title">
+                      <h4 id="facility-detail-title">設備・バリアフリー情報</h4>
+                      {allUnconfirmed ? (
+                        <p className="facility-unconfirmed-message"><CircleHelp size={17} aria-hidden="true" />設備・バリアフリー情報は現在確認中です</p>
+                      ) : present.length ? (
+                        <div className="facility-positive-grid" aria-label="ありと確認された設備">
+                          {present.map(({ key, label }) => {
+                            const Icon = key === 'nursingRoom' || key === 'diaperChanging' || key === 'strollerAccess' ? Baby : key === 'wheelchairParking' ? ParkingCircle : Check
+                            return <div className="facility-positive-item" key={key}><Icon size={18} aria-hidden="true" /><span>{label}</span></div>
+                          })}
+                        </div>
+                      ) : <p className="facility-none-positive">「あり」と確認された設備はありません。</p>}
+                      {barriers.length > 0 && <p className="facility-barrier-warning"><TriangleAlert size={18} aria-hidden="true" /><span><strong>移動上の注意：</strong>{barriers.map(({ label }) => label).join('・')}があります。</span></p>}
+                      {facilityInfo.notes.trim() && <p className="facility-notes"><TriangleAlert size={17} aria-hidden="true" /><span><strong>安全・利用上の補足：</strong>{facilityInfo.notes}</span></p>}
+                      {unconfirmedCount > 0 && !allUnconfirmed && <p className="facility-unknown-note"><CircleHelp size={15} aria-hidden="true" />未確認の項目があります。詳細で状態をご確認ください。</p>}
+                      <details className="facility-more-details">
+                        <summary><span>詳しい設備情報を見る（13項目）</span><ChevronDown className="facility-chevron-closed" size={18} aria-hidden="true" /><ChevronUp className="facility-chevron-open" size={18} aria-hidden="true" /></summary>
+                        <p className="facility-detail-note">「未確認」は情報が確認できていない状態です。段差・階段・急な坂道は障壁の有無を示します。</p>
+                        {(['support', 'barrier'] as const).map((group) => (
+                          <div className="facility-detail-group" key={group}>
+                            <h5>{group === 'support' ? '設備・対応' : '移動上の障壁'}</h5>
+                            <div className="facility-detail-list">
+                              {facilityDefinitions.filter((definition) => definition.group === group).map(({ key, label }) => {
+                                const entry = facilityInfo[key]
+                                const Icon = entry.status === 'present' ? Check : entry.status === 'absent' ? X : CircleHelp
+                                return <div className="facility-detail-item" key={key}><span className="facility-detail-label">{label}</span><span className={`facility-status is-${entry.status}`}><Icon size={15} aria-hidden="true" />{facilityStatusLabels[entry.status]}</span>{(entry.source || entry.checkedAt) && <small className="facility-source">{entry.source && `情報源：${entry.source}`}{entry.source && entry.checkedAt ? ' ・ ' : ''}{entry.checkedAt && `確認日：${entry.checkedAt}`}</small>}</div>
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                        {facilityInfo.notes.trim() && <p className="facility-notes facility-notes-expanded">補足事項：{facilityInfo.notes}</p>}
+                      </details>
+                    </section>
+                  )
+                })()}
                 <p className="verification-note">
                   {selectedSpot.infoSource ? `情報元: ${selectedSpot.infoSource}。` : ''}
                   資料記載の情報です。営業時間・料金・所在地は変更される場合があるため、訪問前に公式情報をご確認ください。
@@ -937,6 +981,7 @@ function emptySpotDraft(): SpotDraft {
     image: '',
     gallery: [],
     galleryUrl: '',
+    facilityInfo: emptyFacilityInfo(),
   }
 }
 
@@ -956,6 +1001,7 @@ function spotToDraft(spot: Spot): SpotDraft {
     image: spot.image,
     gallery: spot.gallery ?? [],
     galleryUrl: '',
+    facilityInfo: normalizeFacilityInfo(spot.facilityInfo),
   }
 }
 
@@ -1034,6 +1080,19 @@ function SpotManager({ spots, favorites, visits, storageError, onSaveSpot, onDel
     setForm((current) => current ? { ...current, draft: { ...current.draft, [key]: value } } : current)
   }
 
+  function updateFacilityEntry<Key extends keyof FacilityEntry>(key: FacilityKey, field: Key, value: FacilityEntry[Key]) {
+    setForm((current) => current ? {
+      ...current,
+      draft: {
+        ...current.draft,
+        facilityInfo: {
+          ...current.draft.facilityInfo,
+          [key]: { ...current.draft.facilityInfo[key], [field]: value },
+        },
+      },
+    } : current)
+  }
+
   function startNew() {
     setNotice('')
     setForm({ id: null, draft: emptySpotDraft() })
@@ -1081,6 +1140,7 @@ function SpotManager({ spots, favorites, visits, storageError, onSaveSpot, onDel
       image,
       gallery: [...new Set(draft.gallery.filter((photo) => photo && photo !== image))],
       imageTone: existing?.imageTone ?? imageTone,
+      facilityInfo: normalizeFacilityInfo(draft.facilityInfo),
     })
     if (!saved) {
       setNotice('保存できませんでした。写真を小さくするか、ブラウザーの空き容量を確保してください。')
@@ -1258,6 +1318,28 @@ function SpotManager({ spots, favorites, visits, storageError, onSaveSpot, onDel
               <span>住所</span>
               <input value={form.draft.address} onChange={(event) => updateDraft('address', event.target.value)} />
             </label>
+            <div className="spot-editor-field is-wide facility-editor">
+              <span>設備・バリアフリー情報</span>
+              <p>確認していない内容は「未確認」のままにしてください。段差・階段・急な坂道は障壁の有無を登録します。</p>
+              {(['support', 'barrier'] as const).map((group) => (
+                <fieldset className="facility-editor-group" key={group}>
+                  <legend>{group === 'support' ? '設備・対応' : '移動上の障壁'}</legend>
+                  {facilityDefinitions.filter((definition) => definition.group === group).map(({ key, label }) => {
+                    const entry = form.draft.facilityInfo[key]
+                    return (
+                      <div className="facility-editor-row" key={key}>
+                        <label className="facility-editor-status"><span>{label}</span><select aria-label={`${label}の状態`} value={entry.status} onChange={(event) => updateFacilityEntry(key, 'status', event.target.value as FacilityStatus)}>
+                          {Object.entries(facilityStatusLabels).map(([value, statusLabel]) => <option key={value} value={value}>{statusLabel}</option>)}
+                        </select></label>
+                        <label><span>情報源</span><input value={entry.source} onChange={(event) => updateFacilityEntry(key, 'source', event.target.value)} placeholder="例：施設公式サイト" /></label>
+                        <label><span>確認日</span><input type="date" value={entry.checkedAt} onChange={(event) => updateFacilityEntry(key, 'checkedAt', event.target.value)} /></label>
+                      </div>
+                    )
+                  })}
+                </fieldset>
+              ))}
+              <label className="facility-editor-notes"><span>補足事項</span><textarea rows={3} maxLength={500} value={form.draft.facilityInfo.notes} onChange={(event) => updateDraft('facilityInfo', { ...form.draft.facilityInfo, notes: event.target.value })} /></label>
+            </div>
             <div className="spot-editor-field is-wide">
               <span>メイン画像 <small>おすすめ・検索結果に表示</small></span>
               <input id="spot-image-url" type="text" inputMode="url" value={form.draft.image.startsWith('data:image/') ? '' : form.draft.image} onChange={(event) => updateDraft('image', event.target.value)} placeholder="https://..." />
