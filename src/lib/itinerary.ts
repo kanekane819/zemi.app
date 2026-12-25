@@ -1,5 +1,6 @@
 import type { CityId, Spot } from './backup'
 import { evaluateFacilityRequirements, facilityDefinitions, type FacilityKey } from './facilities'
+import { facilityLabel, type Language } from './i18n'
 
 export type TransportMode = 'car' | 'bus' | 'train' | 'taxi' | 'walk' | 'bicycle'
 export type TravelPace = 'standard' | 'relaxed' | 'brisk'
@@ -174,6 +175,7 @@ export function calculateItineraries({
   pace = defaultTravelPace,
   airportTimes = {},
   facilityRequirements = [],
+  language = 'ja',
 }: {
   spots: Spot[]
   originId: string
@@ -184,6 +186,7 @@ export function calculateItineraries({
   pace?: TravelPace
   airportTimes?: AirportTimeSettings
   facilityRequirements?: FacilityKey[]
+  language?: Language
 }): ItineraryCalculation {
   const suggestions: ItinerarySuggestion[] = []
   let routesAvailable = 0
@@ -222,10 +225,12 @@ export function calculateItineraries({
     }
 
     const baseReason = spot.localPick
-      ? `地域おすすめのスポットで、合計${totalMinutes}分の目安です。`
-      : `合計${totalMinutes}分の目安で、使える時間内に収まります。`
+      ? language === 'en' ? `A local pick, with an estimated total of ${totalMinutes} min.` : `地域おすすめのスポットで、合計${totalMinutes}分の目安です。`
+      : language === 'en' ? `Estimated total: ${totalMinutes} min, within your available time.` : `合計${totalMinutes}分の目安で、使える時間内に収まります。`
     const facilityReason = activeFacilityRequirements.length > 0
-      ? `選択したサポート条件（${activeFacilityRequirements.map((key) => facilityDefinitions.find((item) => item.key === key)?.label ?? key).join('・')}）に適合する情報があります。`
+      ? language === 'en'
+        ? `Confirmed information matches your selected support needs (${activeFacilityRequirements.map((key) => facilityLabel(language, key, facilityDefinitions.find((item) => item.key === key)?.label ?? key)).join(', ')}).`
+        : `選択したサポート条件（${activeFacilityRequirements.map((key) => facilityDefinitions.find((item) => item.key === key)?.label ?? key).join('・')}）に適合する情報があります。`
       : ''
 
     suggestions.push({

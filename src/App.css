@@ -1678,6 +1678,8 @@
   overflow-wrap: anywhere;
 }
 
+.original-address { display: block; margin-top: 5px; color: var(--muted); font-size: 11px; font-weight: 400; line-height: 1.5; }
+
 .verification-note {
   margin: 13px 0 16px;
   color: #826e42;
@@ -2263,7 +2265,7 @@ select:focus-visible {
 .content-footer { border-top-color: var(--line); }
 
 @media (max-width: 700px) {
-  .topbar {
+  .topbar:not(.app-topbar) {
     position: relative;
     min-height: calc(64px + env(safe-area-inset-top, 0px));
     padding: calc(12px + env(safe-area-inset-top, 0px)) 18px 12px;
@@ -2401,6 +2403,41 @@ select:focus-visible {
 .mobile-tab-label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .mobile-tab.active { border: 1px solid rgba(255,255,255,.8); background: #282991; color: #fff; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
 .tab-badge { background: #9494f6; color: #1c1d70; }
+
+.language-switcher { position: relative; z-index: 8; flex: 0 0 auto; }
+.language-trigger { display: grid; width: 44px; height: 44px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--accent-blue-dark); cursor: pointer; }
+.app-topbar .language-trigger { color: #fff; }
+.language-trigger:hover,
+.language-trigger:focus-visible { background: rgba(148,148,246,.18); outline: 2px solid #9494f6; outline-offset: 1px; }
+.language-menu { position: absolute; top: calc(100% + 7px); right: 0; z-index: 20; min-width: 148px; padding: 5px; border: 1px solid var(--line); border-radius: 11px; background: #fff; box-shadow: 0 8px 26px rgba(28,29,112,.16); }
+.language-menu-item { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: space-between; gap: 14px; padding: 8px 10px; border: 0; border-radius: 7px; background: #fff; color: var(--ink); text-align: left; font: 600 14px/1.35 var(--sans); cursor: pointer; }
+.language-menu-item:hover,
+.language-menu-item[aria-checked="true"] { background: #f0f0fb; color: var(--accent-blue-dark); }
+.language-menu-item svg { color: var(--accent-blue); }
+
+html[lang="en"] .facility-positive-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); }
+html[lang="en"] .facility-positive-item,
+html[lang="en"] .facility-detail-label,
+html[lang="en"] .spot-title,
+html[lang="en"] .facility-barrier-warning,
+html[lang="en"] .facility-notes,
+html[lang="en"] .estimate-disclaimer,
+html[lang="en"] .support-condition-note,
+html[lang="en"] .itinerary-route,
+html[lang="en"] .home-panel h1 { overflow-wrap: anywhere; }
+html[lang="en"] .facility-detail-note,
+html[lang="en"] .facility-barrier-warning,
+html[lang="en"] .facility-notes,
+html[lang="en"] .verification-note { font-size: 12px; }
+html[lang="en"] .home-panel,
+html[lang="en"] .filter-panel,
+html[lang="en"] .content-panel,
+html[lang="en"] .itinerary-screen { min-width: 0; }
+
+@media (max-width: 380px) {
+  html[lang="en"] .facility-positive-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html[lang="en"] .facility-positive-item { min-height: 40px; font-size: 12px; }
+}
 
 @media (min-width: 701px) {
   .home-planner { grid-template-columns: minmax(240px, .9fr) minmax(0, 1fr); }
@@ -2717,17 +2754,28 @@ select:focus-visible {
 }
 
 /* Home is presented as a travel landing page with a white planning surface. */
-.topbar.home-topbar {
+.topbar.app-topbar {
+  position: fixed;
+  z-index: 50;
+  top: 0;
+  right: 0;
+  left: 0;
+  box-sizing: border-box;
+  height: 56px;
+  min-height: 56px;
+  padding: 0 max(16px, calc((100vw - 1180px) / 2));
   background: #282991;
   border-bottom-color: #282991;
   color: #fff;
 }
-.home-topbar .topbar-brand,
-.home-topbar .topbar-brand small { color: #fff; }
-.home-topbar .brand-plus { color: #c9c9ff; }
-.home-topbar .nav-button { color: #fff; }
-.home-topbar .nav-button:hover,
-.home-topbar .nav-button.active { background: rgba(255,255,255,.14); color: #fff; }
+.main-layout.app-main { padding-top: 88px; }
+.main-layout.app-main.home-main { padding-top: 80px; }
+.app-topbar .topbar-brand,
+.app-topbar .topbar-brand small { color: #fff; }
+.app-topbar .brand-plus { color: #c9c9ff; }
+.app-topbar .nav-button { color: #fff; }
+.app-topbar .nav-button:hover,
+.app-topbar .nav-button.active { background: rgba(255,255,255,.14); color: #fff; }
 .main-layout.home-main {
   width: min(100%, 900px);
   padding: 24px 24px 92px;
@@ -3060,9 +3108,15 @@ select:focus-visible {
 .itinerary-screen .home-results-heading > span { padding: 5px 10px; border-radius: 999px; background: #ededfb; font-size: 14px; }
 
 @media (max-width: 700px) {
+  .topbar.app-topbar {
+    height: calc(56px + env(safe-area-inset-top, 0px));
+    min-height: calc(56px + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) 16px 0;
+  }
+  .main-layout.app-main { padding-top: calc(56px + env(safe-area-inset-top, 0px) + 16px); }
   .main-layout.home-main {
     width: 100%;
-    padding: 18px 16px calc(96px + env(safe-area-inset-bottom, 0px));
+    padding: calc(56px + env(safe-area-inset-top, 0px) + 18px) 16px calc(96px + env(safe-area-inset-bottom, 0px));
   }
   .home-heading { margin-bottom: 12px; }
   .home-panel h1 { font-size: clamp(24px, 6vw, 29px); }

@@ -1,8 +1,10 @@
-import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from 'react'
-import { ArrowDownUp, ArrowLeft, ArrowRight, ArrowUp, Baby, Bike, BusFront, CarFront, CarTaxiFront, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, CircleHelp, Compass, Coffee, ExternalLink, Footprints, Heart, House, ImagePlus, Landmark, Leaf, ListPlus, MapPin, ParkingCircle, Pencil, Plus, Save, Search, Sparkles, Timer, TrainFront, Trash2, TriangleAlert, UserRound, UtensilsCrossed, Waves, X, Zap } from 'lucide-react'
+import { type ChangeEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react'
+import { ArrowDownUp, ArrowLeft, ArrowRight, ArrowUp, Baby, Bike, BusFront, CarFront, CarTaxiFront, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, CircleHelp, Compass, Coffee, ExternalLink, Footprints, Globe, Heart, House, ImagePlus, Landmark, Leaf, ListPlus, MapPin, ParkingCircle, Pencil, Plus, Save, Search, Sparkles, Timer, TrainFront, Trash2, TriangleAlert, UserRound, UtensilsCrossed, Waves, X, Zap } from 'lucide-react'
 import { createBackup, parseBackupJson, restoreBackup, type BackupPreview, type CityId, type Genre, type Spot, type VisitRecord } from './lib/backup'
 import { emptyFacilityInfo, facilityDefinitions, facilityStatusLabels, normalizeFacilityInfo, type FacilityEntry, type FacilityInfo, type FacilityKey, type FacilityStatus } from './lib/facilities'
+import { migrateStoredSpotAddresses } from './lib/spotAddressMigration'
 import { calculateItineraries, defaultAirportTimeMinutes, defaultReserveMinutes, defaultTravelPace, registeredLocations, reserveMinuteChoices, reserveMinutesByPace, stayAdjustmentPercentByPace, travelPaceLabels, type ItineraryCalculation, type ItinerarySuggestion, type TransportMode, type TravelPace } from './lib/itinerary'
+import { cityLabel, facilityLabel, facilityStatusLabel, formatMessage, genreLabel, localizeSpot, localizeText, paceLabel, readLanguage, t, transportLabel, type Language } from './lib/i18n'
 import './App.css'
 
 type View = 'home' | 'spots' | 'favorites' | 'mypage' | 'manage'
@@ -41,7 +43,7 @@ const defaultSpots: Spot[] = [
   {
     id: 'rurikoji', name: '瑠璃光寺 五重塔', city: 'yamaguchi', cityName: '山口市', genre: '歴史・文化', stayMinutes: 60,
     summary: '香山公園に佇む、山口を代表する歴史的な風景。静かな境内をゆっくり歩くひとときを。', keywords: ['寺院', '歴史', '景色', 'ドライブ', '散歩'],
-    openingHours: '24時間営業', closedDays: '休業日なし', price: '無料', address: '〒753-0095 山口県山口市木町 1-2 8', infoSource: 'Google（資料記載）', localPick: true, pairIds: ['yuda', 'kitsune', 'vansan'],
+    openingHours: '24時間営業', closedDays: '休業日なし', price: '無料', address: '〒753-0081 山口県山口市香山町7-1', infoSource: '山口県観光サイト・山口市公式（2026-12-25確認）', localPick: true, pairIds: ['yuda', 'kitsune', 'vansan'],
     image: 'https://images.unsplash.com/photo-1478436127897-769e1b3f0f36?auto=format&fit=crop&w=1000&q=80', imageTone: 'sage',
   },
   {
@@ -58,7 +60,7 @@ const defaultSpots: Spot[] = [
   {
     id: 'kitsune', name: '狐の足あと', city: 'yamaguchi', cityName: '山口市', genre: '温泉', stayMinutes: 90,
     summary: '湯田温泉の足湯と喫茶を楽しめる施設。散策の途中の休憩にもおすすめです。', keywords: ['足湯', '喫茶', 'カフェ', '温泉', 'ドライブ', '休憩'],
-    openingHours: '9:00〜21:30', closedDays: '休業日なし', price: '足湯: 大人200円 / 小中学生100円', address: '〒753-0056 山口県山口市湯田温泉2丁目1-3', infoSource: 'Google（資料記載）', localPick: false, pairIds: ['yuda', 'rurikoji', 'vansan'],
+    openingHours: '9:00〜21:30', closedDays: '休業日なし', price: '足湯: 大人200円 / 小中学生100円', address: '〒753-0056 山口県山口市湯田温泉2丁目1-3', infoSource: '山口市公式・狐の足あと公式資料（2026-12-25確認）', localPick: false, pairIds: ['yuda', 'rurikoji', 'vansan'],
     image: 'https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=1000&q=80', imageTone: 'coral',
   },
   {
@@ -107,6 +109,57 @@ const travelPaceOptions = [
 const spotStorageKey = 'yamaguchi-plus-one:spots'
 const favoriteStorageKey = 'yamaguchi-plus-one:favorites'
 const visitStorageKey = 'yamaguchi-plus-one:visits'
+const languageStorageKey = 'yamaguchi-plus-one:language'
+const addressMigrationBackupKey = 'yamaguchi-plus-one:address-migration-v1:spots-backup'
+const addressMigrationMarkerKey = 'yamaguchi-plus-one:address-migration-v1:done'
+
+function LanguageSwitcher({ language, onChange }: { language: Language; onChange: (language: Language) => void }) {
+  const [open, setOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement | null>(null)
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    function closeOnOutside(event: MouseEvent) {
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) setOpen(false)
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+    document.addEventListener('mousedown', closeOnOutside)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutside)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [open])
+
+  function moveMenuFocus(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+    event.preventDefault()
+    const items = [...(event.currentTarget.querySelectorAll<HTMLButtonElement>('.language-menu-item'))]
+    if (!items.length) return
+    const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement)
+    const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : event.key === 'ArrowDown' ? (currentIndex + 1) % items.length : (currentIndex <= 0 ? items.length : currentIndex) - 1
+    items[nextIndex]?.focus()
+  }
+
+  return (
+    <div className="language-switcher" ref={menuRef}>
+      <button ref={triggerRef} className="language-trigger" type="button" aria-label={t(language, 'languageSelect')} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
+        <Globe size={24} aria-hidden="true" />
+      </button>
+      {open && <div className="language-menu" role="menu" aria-label={t(language, 'languageSelect')} onKeyDown={moveMenuFocus}>
+        {(['ja', 'en'] as const).map((option) => <button key={option} className="language-menu-item" type="button" role="menuitemradio" aria-checked={language === option} onClick={() => { onChange(option); setOpen(false); window.requestAnimationFrame(() => triggerRef.current?.focus()) }}>
+          <span>{option === 'ja' ? '日本語' : 'English'}</span>{language === option && <Check size={17} aria-hidden="true" />}
+        </button>)}
+      </div>}
+    </div>
+  )
+}
 
 function nonNegativeMinutesFromInput(value: string) {
   const minutes = Number(value)
@@ -121,7 +174,7 @@ function readSpots(): Spot[] {
     const parsed: unknown = JSON.parse(stored)
     if (!Array.isArray(parsed)) return defaultSpots
 
-    return parsed.filter((value): value is Spot => {
+    const validatedSpots = parsed.filter((value): value is Spot => {
       if (typeof value !== 'object' || value === null) return false
       const spot = value as Record<string, unknown>
       return typeof spot.id === 'string'
@@ -139,6 +192,12 @@ function readSpots(): Spot[] {
         && (spot.gallery === undefined || (Array.isArray(spot.gallery) && spot.gallery.every((photo) => typeof photo === 'string')))
         && typeof spot.imageTone === 'string'
     }).map((spot) => ({ ...spot, facilityInfo: normalizeFacilityInfo(spot.facilityInfo) }))
+
+    return migrateStoredSpotAddresses(window.localStorage, {
+      spots: spotStorageKey,
+      backup: addressMigrationBackupKey,
+      marker: addressMigrationMarkerKey,
+    }, stored, validatedSpots, defaultSpots)
   } catch {
     return defaultSpots
   }
@@ -171,8 +230,8 @@ function readVisitRecords(): VisitRecord[] {
   }
 }
 
-function formatVisitDate(value: string) {
-  return new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(value))
+function formatVisitDate(value: string, language: Language = 'ja') {
+  return new Intl.DateTimeFormat(language === 'en' ? 'en-US' : 'ja-JP', { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(value))
 }
 
 function mapUrl(spot: Spot) {
@@ -223,6 +282,7 @@ async function compressSpotPhoto(file: File): Promise<string> {
 }
 
 function App() {
+  const [language, setLanguage] = useState<Language>(() => readLanguage(window.localStorage.getItem(languageStorageKey)))
   const [origin, setOrigin] = useState('山口宇部空港')
   const [originLocationId, setOriginLocationId] = useState('yamaguchi-ube-airport')
   const [city, setCity] = useState<CityId>('yamaguchi')
@@ -312,7 +372,13 @@ function App() {
     window.localStorage.setItem(visitStorageKey, JSON.stringify(visitRecords))
   }, [visitRecords])
 
+  useEffect(() => {
+    document.documentElement.lang = language
+    window.localStorage.setItem(languageStorageKey, language)
+  }, [language])
+
   const selectedSpot = spots.find((spot) => spot.id === selectedId) ?? null
+  const selectedDisplaySpot = selectedSpot ? localizeSpot(selectedSpot, language) : null
   const originIsAirport = originLocationId === 'yamaguchi-ube-airport'
   const destinationIsAirport = destinationLocationId === 'yamaguchi-ube-airport'
   const selectedPhotos = selectedSpot ? [selectedSpot.image, ...(selectedSpot.gallery ?? [])].filter(Boolean) : []
@@ -330,6 +396,7 @@ function App() {
       spot.genre,
       spot.summary,
       ...spot.keywords,
+      ...(language === 'en' ? [localizeSpot(spot, language).name, localizeSpot(spot, language).cityName, localizeSpot(spot, language).genre, localizeSpot(spot, language).summary, ...localizeSpot(spot, language).keywords] : []),
     ].join(' ').toLowerCase()
 
     return keywordTerms.every((term) => haystack.includes(term))
@@ -348,7 +415,7 @@ function App() {
     .sort((first, second) => {
       const firstScore = (genre !== '指定なし' && first.genre === genre ? 40 : 0) + (first.localPick ? 15 : 0)
       const secondScore = (genre !== '指定なし' && second.genre === genre ? 40 : 0) + (second.localPick ? 15 : 0)
-      return secondScore - firstScore || first.name.localeCompare(second.name, 'ja')
+      return secondScore - firstScore || localizeSpot(first, language).name.localeCompare(localizeSpot(second, language).name, language === 'en' ? 'en' : 'ja')
     })
 
   const relatedSpots = selectedSpot
@@ -396,6 +463,28 @@ function App() {
     setSelectedPhotoIndex((current) => (current + direction + selectedPhotos.length) % selectedPhotos.length)
   }
 
+  function changeLanguage(nextLanguage: Language) {
+    setLanguage(nextLanguage)
+    if (itinerarySearchOpen && itineraryResult) {
+      setItineraryResult(calculateItineraries({
+        spots,
+        originId: originLocationId,
+        destinationId: destinationLocationId,
+        availableMinutes: duration,
+        reserveMinutes,
+        mode: transportMode,
+        pace: travelPace,
+        airportTimes: {
+          arrivalPreparationMinutes: includeArrivalPreparation ? arrivalPreparationMinutes : 0,
+          boardingPreparationMinutes: includeBoardingPreparation ? boardingPreparationMinutes : 0,
+          rentalCarReturnMinutes: includeRentalCarReturn ? rentalCarReturnMinutes : 0,
+        },
+        facilityRequirements,
+        language: nextLanguage,
+      }))
+    }
+  }
+
   function saveSpot(spot: Spot): boolean {
     const updatedSpots = spots.some((item) => item.id === spot.id)
       ? spots.map((item) => item.id === spot.id ? spot : item)
@@ -431,61 +520,62 @@ function App() {
 
   return (
     <div className="app-shell">
-      <header className={view === 'home' && !selectedSpot ? 'topbar home-topbar' : 'topbar'}>
+      <header className={view === 'manage' ? 'topbar' : 'topbar app-topbar'}>
         <a className="topbar-brand" href="#top" onClick={(event) => { event.preventDefault(); setView('home'); setItinerarySearchOpen(false); setSelectedId(null) }}>
           やまぐち<span className="brand-plus">＋</span>1<small>（仮称）</small>
         </a>
-        <nav className="main-nav" aria-label="メインメニュー">
+        <nav className="main-nav" aria-label={t(language, 'mainMenu')}>
           <button className={view === 'home' ? 'nav-button active' : 'nav-button'} aria-current={view === 'home' ? 'page' : undefined} onClick={() => { setView('home'); setItinerarySearchOpen(false); setSelectedId(null) }}>
-            <House size={17} /> ホーム
+            <House size={17} /> {t(language, 'home')}
           </button>
           <button className={view === 'spots' ? 'nav-button active' : 'nav-button'} aria-current={view === 'spots' ? 'page' : undefined} onClick={() => { setView('spots'); setSearchSubmitted(false); setSelectedId(null) }}>
-            <Search size={17} /> スポット
+            <Search size={17} /> {t(language, 'spots')}
           </button>
           <button className={view === 'favorites' ? 'nav-button active' : 'nav-button'} aria-current={view === 'favorites' ? 'page' : undefined} onClick={() => { setView('favorites'); setSelectedId(null) }}>
-            <Heart size={17} /> お気に入り <span className="nav-count">{favorites.length}</span>
+            <Heart size={17} /> {t(language, 'favorites')} <span className="nav-count">{favorites.length}</span>
           </button>
           <button className={view === 'mypage' || view === 'manage' ? 'nav-button active' : 'nav-button'} aria-current={view === 'mypage' || view === 'manage' ? 'page' : undefined} onClick={() => { setView('mypage'); setSelectedId(null) }}>
-            <UserRound size={17} /> マイページ
+            <UserRound size={17} /> {t(language, 'mypage')}
           </button>
         </nav>
+        {view !== 'manage' && <LanguageSwitcher language={language} onChange={changeLanguage} />}
       </header>
 
-      <main id="top" className={view === 'home' && !selectedSpot ? 'main-layout home-main' : 'main-layout'}>
+      <main id="top" className={view === 'manage' ? 'main-layout' : `main-layout app-main${view === 'home' && !selectedSpot ? ' home-main' : ''}`}>
         {view === 'home' && !selectedSpot && !itinerarySearchOpen && (
           <section className="home-panel" aria-labelledby="home-title">
             <div className="home-heading">
-              <h1 id="home-title">山口の旅に、もう1か所。</h1>
-              <p className="home-intro">あなたにぴったりの寄り道を。</p>
+            <h1 id="home-title">{t(language, 'homeTitle')}</h1>
+            <p className="home-intro">{t(language, 'homeIntro')}</p>
             </div>
             <div className="home-photo">
               {spots[0]?.image && <img src={spots[0].image} alt="" />}
-              <span>写真はイメージです</span>
+              <span>{t(language, 'imageDisclaimer')}</span>
             </div>
             <div className="home-planner">
-              <div className="home-form" aria-label="お出かけ条件">
+              <div className="home-form" aria-label={t(language, 'tripConditions')}>
                 <div className="route-card-with-swap">
-                <div className="route-select-card" role="group" aria-label="出発地と最終目的地">
+                <div className="route-select-card" role="group" aria-label={`${t(language, 'origin')} / ${t(language, 'destination')}`}>
                   <label className="route-stop-field" htmlFor="home-origin">
                     <span className="route-stop-icon"><Circle size={21} aria-hidden="true" /></span>
-                    <span className="route-stop-copy"><span className="route-stop-label">出発地</span>
+                    <span className="route-stop-copy"><span className="route-stop-label">{t(language, 'origin')}</span>
                       <select id="home-origin" value={originLocationId} onChange={(event) => { const location = registeredLocations.find((item) => item.id === event.target.value); if (location) { setOriginLocationId(location.id); setOrigin(location.name); setItineraryResult(null) } }}>
-                        {registeredLocations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+                        {registeredLocations.map((location) => <option key={location.id} value={location.id}>{localizeText(language, location.name)}</option>)}
                       </select>
                     </span>
                     <ChevronDown className="route-stop-chevron" size={20} aria-hidden="true" />
                   </label>
                   <label className="route-stop-field" htmlFor="home-destination">
                     <span className="route-stop-icon"><MapPin size={21} aria-hidden="true" /></span>
-                    <span className="route-stop-copy"><span className="route-stop-label">最終目的地</span>
+                    <span className="route-stop-copy"><span className="route-stop-label">{t(language, 'destination')}</span>
                       <select id="home-destination" value={destinationLocationId} onChange={(event) => { const location = registeredLocations.find((item) => item.id === event.target.value); if (location) { setDestinationLocationId(location.id); if (location.areaCity) setCity(location.areaCity); setItineraryResult(null) } }}>
-                        {registeredLocations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+                        {registeredLocations.map((location) => <option key={location.id} value={location.id}>{localizeText(language, location.name)}</option>)}
                       </select>
                     </span>
                     <ChevronDown className="route-stop-chevron" size={20} aria-hidden="true" />
                   </label>
                 </div>
-                <button className="route-swap-button" type="button" aria-label="出発地と最終目的地を入れ替え" title="出発地と最終目的地を入れ替え" onClick={() => {
+                <button className="route-swap-button" type="button" aria-label={t(language, 'swapLocations')} title={t(language, 'swapLocations')} onClick={() => {
                     const nextOriginId = destinationLocationId
                     const nextDestinationId = originLocationId
                     const nextOrigin = registeredLocations.find((location) => location.id === nextOriginId)
@@ -500,87 +590,89 @@ function App() {
                 {(originIsAirport || destinationIsAirport) && (
                   <div className="airport-time-section">
                     <details className="airport-time-settings">
-                      <summary><span>空港利用時の時間設定</span><span className="airport-time-summary-end"><small>任意・試作用</small><ChevronDown className="airport-time-chevron airport-time-chevron-closed" size={18} aria-hidden="true" /><ChevronUp className="airport-time-chevron airport-time-chevron-open" size={18} aria-hidden="true" /></span></summary>
+                      <summary><span>{t(language, 'airportSettings')}</span><span className="airport-time-summary-end"><small>{t(language, 'optionalDemo')}</small><ChevronDown className="airport-time-chevron airport-time-chevron-closed" size={18} aria-hidden="true" /><ChevronUp className="airport-time-chevron airport-time-chevron-open" size={18} aria-hidden="true" /></span></summary>
                       <div className="airport-time-options">
                         {originIsAirport && (
                           <div className="airport-time-option">
-                            <label className="airport-time-toggle"><input type="checkbox" checked={includeArrivalPreparation} onChange={(event) => { setIncludeArrivalPreparation(event.target.checked); setItineraryResult(null) }} /><span>到着後の準備時間を加算</span></label>
-                            {includeArrivalPreparation && <label className="airport-time-input" htmlFor="arrival-preparation-minutes">準備時間（分）<input id="arrival-preparation-minutes" type="number" min="0" step="1" value={arrivalPreparationMinutes} onChange={(event) => { setArrivalPreparationMinutes(nonNegativeMinutesFromInput(event.target.value)); setItineraryResult(null) }} /></label>}
+                            <label className="airport-time-toggle"><input type="checkbox" checked={includeArrivalPreparation} onChange={(event) => { setIncludeArrivalPreparation(event.target.checked); setItineraryResult(null) }} /><span>{t(language, 'addArrivalPreparation')}</span></label>
+                            {includeArrivalPreparation && <label className="airport-time-input" htmlFor="arrival-preparation-minutes">{t(language, 'arrivalPreparation')} ({t(language, 'minutes')})<input id="arrival-preparation-minutes" type="number" min="0" step="1" value={arrivalPreparationMinutes} onChange={(event) => { setArrivalPreparationMinutes(nonNegativeMinutesFromInput(event.target.value)); setItineraryResult(null) }} /></label>}
                           </div>
                         )}
                         {destinationIsAirport && (
                           <>
                             <div className="airport-time-option">
-                              <label className="airport-time-toggle"><input type="checkbox" checked={includeBoardingPreparation} onChange={(event) => { setIncludeBoardingPreparation(event.target.checked); setItineraryResult(null) }} /><span>搭乗準備時間を加算</span></label>
-                              {includeBoardingPreparation && <label className="airport-time-input" htmlFor="boarding-preparation-minutes">準備時間（分）<input id="boarding-preparation-minutes" type="number" min="0" step="1" value={boardingPreparationMinutes} onChange={(event) => { setBoardingPreparationMinutes(nonNegativeMinutesFromInput(event.target.value)); setItineraryResult(null) }} /></label>}
+                              <label className="airport-time-toggle"><input type="checkbox" checked={includeBoardingPreparation} onChange={(event) => { setIncludeBoardingPreparation(event.target.checked); setItineraryResult(null) }} /><span>{t(language, 'addBoardingPreparation')}</span></label>
+                              {includeBoardingPreparation && <label className="airport-time-input" htmlFor="boarding-preparation-minutes">{t(language, 'boardingPreparation')} ({t(language, 'minutes')})<input id="boarding-preparation-minutes" type="number" min="0" step="1" value={boardingPreparationMinutes} onChange={(event) => { setBoardingPreparationMinutes(nonNegativeMinutesFromInput(event.target.value)); setItineraryResult(null) }} /></label>}
                             </div>
                             <div className="airport-time-option">
-                              <label className="airport-time-toggle"><input type="checkbox" checked={includeRentalCarReturn} onChange={(event) => { setIncludeRentalCarReturn(event.target.checked); setItineraryResult(null) }} /><span>レンタカー返却時間を加算</span></label>
-                              {includeRentalCarReturn && <label className="airport-time-input" htmlFor="rental-return-minutes">返却時間（分）<input id="rental-return-minutes" type="number" min="0" step="1" value={rentalCarReturnMinutes} onChange={(event) => { setRentalCarReturnMinutes(nonNegativeMinutesFromInput(event.target.value)); setItineraryResult(null) }} /></label>}
+                              <label className="airport-time-toggle"><input type="checkbox" checked={includeRentalCarReturn} onChange={(event) => { setIncludeRentalCarReturn(event.target.checked); setItineraryResult(null) }} /><span>{t(language, 'addRentalCarReturn')}</span></label>
+                              {includeRentalCarReturn && <label className="airport-time-input" htmlFor="rental-return-minutes">{t(language, 'rentalCarReturn')} ({t(language, 'minutes')})<input id="rental-return-minutes" type="number" min="0" step="1" value={rentalCarReturnMinutes} onChange={(event) => { setRentalCarReturnMinutes(nonNegativeMinutesFromInput(event.target.value)); setItineraryResult(null) }} /></label>}
                             </div>
                           </>
                         )}
-                        <p className="airport-time-disclaimer">初期値は公式案内に基づく確定値ではありません。実際の便・施設の案内を確認してください。</p>
+                        <p className="airport-time-disclaimer">{t(language, 'airportDisclaimer')}</p>
                       </div>
                     </details>
-                    <p className="airport-budget-hint">使える時間は空港関連時間を含む全体の時間枠です。設定した空港時間を行程に一度加算して候補を判定します。</p>
+                    <p className="airport-budget-hint">{t(language, 'airportBudget')}</p>
                   </div>
                 )}
                 <div className="home-settings-row">
-                  <label className="home-field home-setting-field" htmlFor="home-duration"><span><Timer size={18} /> 使える時間</span>
+                    <label className="home-field home-setting-field" htmlFor="home-duration"><span><Timer size={18} /> {t(language, 'availableTime')}</span>
                   <select id="home-duration" value={duration} onChange={(event) => { setDuration(Number(event.target.value)); setItineraryResult(null) }}>
-                    {durationOptions.map((minutes) => <option key={minutes} value={minutes}>{minutes < 60 ? `${minutes}分ほど` : `${minutes / 60}時間ほど`}</option>)}
+                    {durationOptions.map((minutes) => <option key={minutes} value={minutes}>{minutes < 60 ? `${minutes} ${t(language, 'minutes')}` : `${minutes / 60} ${language === 'en' ? minutes === 60 ? 'hour' : 'hours' : '時間ほど'}`}</option>)}
                   </select>
                   </label>
-                  <label className="home-field home-setting-field" htmlFor="home-reserve"><span><Timer size={18} /> 予備時間</span>
+                  <label className="home-field home-setting-field" htmlFor="home-reserve"><span><Timer size={18} /> {t(language, 'reserveTime')}</span>
                     <select id="home-reserve" value={reserveMinutes} onChange={(event) => { setReserveMinutes(Number(event.target.value)); setItineraryResult(null) }}>
-                      {reserveMinuteChoices.map((minutes) => <option key={minutes} value={minutes}>{minutes}分{minutes === defaultReserveMinutes ? '（標準・暫定）' : ''}</option>)}
+                      {reserveMinuteChoices.map((minutes) => <option key={minutes} value={minutes}>{minutes} {t(language, 'minutes')}{minutes === defaultReserveMinutes ? (language === 'en' ? ' (standard)' : '（標準・暫定）') : ''}</option>)}
                     </select>
                   </label>
                 </div>
                 <details className="support-condition-settings">
                   <summary>
-                    <span>旅のサポート条件</span>
-                    <span className="support-condition-summary-end">{selectedFacilityCount > 0 ? `${selectedFacilityCount}件選択中` : '任意'}<ChevronDown className="support-condition-chevron-closed" size={18} aria-hidden="true" /><ChevronUp className="support-condition-chevron-open" size={18} aria-hidden="true" /></span>
+                    <span>{t(language, 'supportConditions')}</span>
+                    <span className="support-condition-summary-end">{selectedFacilityCount > 0 ? `${selectedFacilityCount}${t(language, 'selected')}` : t(language, 'optional')}<ChevronDown className="support-condition-chevron-closed" size={18} aria-hidden="true" /><ChevronUp className="support-condition-chevron-open" size={18} aria-hidden="true" /></span>
                   </summary>
-                  <p className="support-condition-note">選んだ条件はすべて満たす必要があります。未確認の情報は条件に適合しません。設備情報は実際の利用可否を保証するものではありません。</p>
+                  <p className="support-condition-note">{t(language, 'supportNote')}</p>
                   {(['support', 'barrier'] as const).map((group) => (
                     <fieldset className="support-condition-group" key={group}>
-                      <legend>{group === 'support' ? '必要な設備' : '避けたい障壁'}</legend>
+                      <legend>{group === 'support' ? t(language, 'requiredFacilities') : t(language, 'avoidBarriers')}</legend>
                       <div className="support-condition-options">
                         {facilityDefinitions.filter((item) => item.group === group).map(({ key, label }) => {
                           const selected = facilityRequirements.includes(key)
-                          const optionLabel = group === 'barrier' ? `${label}を避ける` : label
+                          const optionLabel = group === 'barrier' ? `${facilityLabel(language, key, label)}${t(language, 'avoid')}` : facilityLabel(language, key, label)
                           return <button className={selected ? 'support-condition-choice selected' : 'support-condition-choice'} key={key} type="button" aria-pressed={selected} onClick={() => toggleFacilityRequirement(key)}><span className="support-condition-check"><Check size={14} aria-hidden="true" /></span>{optionLabel}</button>
                         })}
                       </div>
                     </fieldset>
                   ))}
-                  <div className="support-condition-footer"><span>選択中：{selectedFacilityCount}件</span><button type="button" className="support-condition-clear" disabled={selectedFacilityCount === 0} onClick={() => { setFacilityRequirements([]); setItineraryResult(null) }}>すべて解除</button></div>
+                  <div className="support-condition-footer"><span>{t(language, 'selectedCount')}{selectedFacilityCount}</span><button type="button" className="support-condition-clear" disabled={selectedFacilityCount === 0} onClick={() => { setFacilityRequirements([]); setItineraryResult(null) }}>{t(language, 'clearAll')}</button></div>
                 </details>
                 <div className="home-pace-field">
-                  <div className="home-pace-heading"><span><Compass size={17} aria-hidden="true" /> 旅行ペース</span><small>試作版・暫定設定</small></div>
-                  <div className="travel-pace-options" role="group" aria-label="旅行ペース">
-                    {travelPaceOptions.map(({ value, label, Icon }) => (
+                  <div className="home-pace-heading"><span><Compass size={17} aria-hidden="true" /> {t(language, 'pace')}</span><small>{t(language, 'demoSetting')}</small></div>
+                  <div className="travel-pace-options" role="group" aria-label={t(language, 'pace')}>
+                    {travelPaceOptions.map(({ value, Icon }) => {
+                      const label = paceLabel(language, value)
+                      return (
                       <button
                         key={value}
                         className={travelPace === value ? 'travel-pace-choice selected' : 'travel-pace-choice'}
                         type="button"
                         aria-pressed={travelPace === value}
-                        aria-label={`${label}、推奨滞在時間${stayAdjustmentPercentByPace[value]}パーセント、予備時間${reserveMinutesByPace[value]}分`}
+                        aria-label={language === 'en' ? `${label}, stay ${stayAdjustmentPercentByPace[value]} percent, buffer ${reserveMinutesByPace[value]} minutes` : `${label}、推奨滞在時間${stayAdjustmentPercentByPace[value]}パーセント、予備時間${reserveMinutesByPace[value]}分`}
                         onClick={() => { if (travelPace !== value) setReserveMinutes(reserveMinutesByPace[value]); setTravelPace(value as TravelPace); setItineraryResult(null) }}
                       >
                         <Icon size={19} aria-hidden="true" />
                         <span>{label}</span>
                       </button>
-                    ))}
+                    )})}
                   </div>
-                  <p className="home-pace-note">滞在時間と予備時間は試作用の暫定設定です。予備時間は変更できます。</p>
+                  <p className="home-pace-note">{t(language, 'stayReserveNote')}</p>
                 </div>
                 <div className="home-field transport-field">
-                  <span id="home-transport-label"><Compass size={18} /> 移動手段</span>
+                  <span id="home-transport-label"><Compass size={18} /> {t(language, 'transport')}</span>
                   <div className="transport-options" role="radiogroup" aria-labelledby="home-transport-label">
-                    {transportModeOptions.map(({ value, label, Icon }) => (
+                    {transportModeOptions.map(({ value, Icon }) => (
                       <button
                         key={value}
                         className={transportMode === value ? 'transport-choice selected' : 'transport-choice'}
@@ -590,15 +682,15 @@ function App() {
                         onClick={() => { setTransportMode(value as TransportMode); setItineraryResult(null) }}
                       >
                         <Icon size={23} aria-hidden="true" />
-                        <span>{label}</span>
+                        <span>{transportLabel(language, value)}</span>
                       </button>
                     ))}
                   </div>
                 </div>
-                <p className="home-planner-note">移動時間と空港関連時間は試作用の仮値です。実際の手続き時間を確認してください。搭乗に間に合うことは保証しません。</p>
-                <button className="home-search-card" type="button" onClick={() => { setItineraryResult(calculateItineraries({ spots, originId: originLocationId, destinationId: destinationLocationId, availableMinutes: duration, reserveMinutes, mode: transportMode, pace: travelPace, airportTimes: { arrivalPreparationMinutes: includeArrivalPreparation ? arrivalPreparationMinutes : 0, boardingPreparationMinutes: includeBoardingPreparation ? boardingPreparationMinutes : 0, rentalCarReturnMinutes: includeRentalCarReturn ? rentalCarReturnMinutes : 0 }, facilityRequirements })); setSearchSubmitted(true); setFocusResultsHeading(true); setItinerarySearchOpen(true) }}>
+                <p className="home-planner-note">{t(language, 'estimateNote')}</p>
+                <button className="home-search-card" type="button" onClick={() => { setItineraryResult(calculateItineraries({ spots, originId: originLocationId, destinationId: destinationLocationId, availableMinutes: duration, reserveMinutes, mode: transportMode, pace: travelPace, airportTimes: { arrivalPreparationMinutes: includeArrivalPreparation ? arrivalPreparationMinutes : 0, boardingPreparationMinutes: includeBoardingPreparation ? boardingPreparationMinutes : 0, rentalCarReturnMinutes: includeRentalCarReturn ? rentalCarReturnMinutes : 0 }, facilityRequirements, language })); setSearchSubmitted(true); setFocusResultsHeading(true); setItinerarySearchOpen(true) }}>
                   <span className="home-search-icon"><Search size={21} /></span>
-                  <span><strong>おすすめスポットを探す</strong><small>移動・滞在・予備時間で絞り込みます</small></span>
+                  <span><strong>{t(language, 'findRecommendations')}</strong><small>{t(language, 'filterByTime')}</small></span>
                   <ArrowRight size={19} />
                 </button>
               </div>
@@ -608,35 +700,35 @@ function App() {
         {view === 'home' && itinerarySearchOpen && itineraryResult && (
           <section className="home-results-panel itinerary-screen" aria-live="polite" aria-labelledby="itinerary-results-title">
             <div className="itinerary-screen-header">
-              <button className="itinerary-back-button" type="button" onClick={() => window.history.back()}><ArrowLeft size={19} />戻る</button>
-              <h1 id="itinerary-results-title" ref={itineraryHeadingRef} tabIndex={-1}>検索結果</h1>
+              <button className="itinerary-back-button" type="button" onClick={() => window.history.back()}><ArrowLeft size={19} />{t(language, 'back')}</button>
+              <h1 id="itinerary-results-title" ref={itineraryHeadingRef} tabIndex={-1}>{t(language, 'searchResults')}</h1>
             </div>
             <div className="itinerary-summary">
-              <p className="itinerary-route">{origin} → {registeredLocations.find((location) => location.id === destinationLocationId)?.name ?? '最終目的地'} ・ {transportModeOptions.find((option) => option.value === transportMode)?.label} ・ {duration}分</p>
-              <p className="itinerary-summary-time">旅行ペース：{travelPaceLabels[travelPace]} <span aria-hidden="true">・</span> 使える時間 {duration}分 <span aria-hidden="true">・</span> 予備時間 {reserveMinutes}分</p>
-              {facilityRequirements.length > 0 && <div className="itinerary-facility-summary"><strong>旅のサポート条件</strong><div>{facilityRequirements.map((key) => { const definition = facilityDefinitions.find((item) => item.key === key); return definition ? <span key={key}>{definition.group === 'barrier' ? `${definition.label}を避ける` : definition.label}</span> : null })}</div><small>選択条件はすべて必須です。設備情報は実際の利用可否を保証するものではありません。</small></div>}
+              <p className="itinerary-route">{localizeText(language, origin)} → {localizeText(language, registeredLocations.find((location) => location.id === destinationLocationId)?.name ?? t(language, 'routeNotSet'))} ・ {transportLabel(language, transportMode)} ・ {duration} {t(language, 'minutes')}</p>
+              <p className="itinerary-summary-time">{t(language, 'paceSummary')}{paceLabel(language, travelPace)} <span aria-hidden="true">・</span> {t(language, 'availableTime')} {duration} {t(language, 'minutes')} <span aria-hidden="true">・</span> {t(language, 'reserveTime')} {reserveMinutes} {t(language, 'minutes')}</p>
+              {facilityRequirements.length > 0 && <div className="itinerary-facility-summary"><strong>{t(language, 'supportConditions')}</strong><div>{facilityRequirements.map((key) => { const definition = facilityDefinitions.find((item) => item.key === key); return definition ? <span key={key}>{definition.group === 'barrier' ? `${facilityLabel(language, key, definition.label)}${t(language, 'avoid')}` : facilityLabel(language, key, definition.label)}</span> : null })}</div><small>{t(language, 'supportNote')}</small></div>}
               {itineraryResult.airportTimeBreakdown.totalMinutes > 0 && (
-                <div className="airport-result-breakdown" aria-label={`空港関連時間の合計${itineraryResult.airportTimeBreakdown.totalMinutes}分`}>
-                  {itineraryResult.airportTimeBreakdown.arrivalPreparationMinutes > 0 && <span>到着後の準備 {itineraryResult.airportTimeBreakdown.arrivalPreparationMinutes}分</span>}
-                  {itineraryResult.airportTimeBreakdown.boardingPreparationMinutes > 0 && <span>搭乗準備 {itineraryResult.airportTimeBreakdown.boardingPreparationMinutes}分</span>}
-                  {itineraryResult.airportTimeBreakdown.rentalCarReturnMinutes > 0 && <span>レンタカー返却 {itineraryResult.airportTimeBreakdown.rentalCarReturnMinutes}分</span>}
-                  <strong>空港関連 合計 {itineraryResult.airportTimeBreakdown.totalMinutes}分</strong>
+                <div className="airport-result-breakdown" aria-label={`${t(language, 'airportSettings')} total ${itineraryResult.airportTimeBreakdown.totalMinutes} ${t(language, 'minutes')}`}>
+                  {itineraryResult.airportTimeBreakdown.arrivalPreparationMinutes > 0 && <span>{t(language, 'arrivalPreparation')} {itineraryResult.airportTimeBreakdown.arrivalPreparationMinutes} {t(language, 'minutes')}</span>}
+                  {itineraryResult.airportTimeBreakdown.boardingPreparationMinutes > 0 && <span>{t(language, 'boardingPreparation')} {itineraryResult.airportTimeBreakdown.boardingPreparationMinutes} {t(language, 'minutes')}</span>}
+                  {itineraryResult.airportTimeBreakdown.rentalCarReturnMinutes > 0 && <span>{t(language, 'rentalCarReturn')} {itineraryResult.airportTimeBreakdown.rentalCarReturnMinutes} {t(language, 'minutes')}</span>}
+                  <strong>{t(language, 'airportSettings')} total {itineraryResult.airportTimeBreakdown.totalMinutes} {t(language, 'minutes')}</strong>
                 </div>
               )}
-              <button className="itinerary-change-button" type="button" onClick={() => window.history.back()}>条件変更</button>
+              <button className="itinerary-change-button" type="button" onClick={() => window.history.back()}>{t(language, 'conditionChange')}</button>
             </div>
             <div className="home-results-heading">
-              <h2>立ち寄り候補</h2>
-              <span aria-label={`候補${itineraryResult.suggestions.length}件`}>{itineraryResult.suggestions.length}件</span>
+              <h2>{t(language, 'stopoverCandidates')}</h2>
+              <span aria-label={`${itineraryResult.suggestions.length} ${t(language, 'count')}`}>{itineraryResult.suggestions.length} {t(language, 'count')}</span>
             </div>
-            <p className="estimate-disclaimer">旅行ペース・予備時間・空港関連時間は試作用の暫定設定です。移動時間は未実測の仮登録値（公式経路未確認）です。空港時間は公式案内に基づく確定値ではなく、航空便への搭乗に間に合うことを保証しません。</p>
+            <p className="estimate-disclaimer">{t(language, 'estimateDisclaimer')}</p>
             {itineraryResult.suggestions.length ? (
               <>
-                {facilityRequirements.length > 0 && <div className="itinerary-filter-diagnostics" aria-label="候補にならなかったスポットの理由">
-                  {itineraryResult.routesMissing > 0 && <p><strong>経路未登録：</strong>{itineraryResult.routesMissing}件は選択した経路の移動時間がありません。</p>}
-                  {itineraryResult.routesOverTime > 0 && <p><strong>時間超過：</strong>{itineraryResult.routesOverTime}件は利用可能時間を超えています。</p>}
-                  {itineraryResult.facilityMismatch > 0 && <p><strong>設備条件不一致：</strong>{itineraryResult.facilityMismatch}件は選択条件を満たしません。</p>}
-                  {itineraryResult.facilityUnconfirmed > 0 && <p><strong>設備情報未確認：</strong>{itineraryResult.facilityUnconfirmed}件は必要な設備・障壁の状態を確認できていません。</p>}
+                {facilityRequirements.length > 0 && <div className="itinerary-filter-diagnostics" aria-label={t(language, 'conditionResultsReasons')}>
+                  {itineraryResult.routesMissing > 0 && <p><strong>{t(language, 'routeMissing')}:</strong>{itineraryResult.routesMissing}{t(language, 'routeMissingDetail')}</p>}
+                  {itineraryResult.routesOverTime > 0 && <p><strong>{t(language, 'overTime')}:</strong>{itineraryResult.routesOverTime}{t(language, 'overTimeDetail')}</p>}
+                  {itineraryResult.facilityMismatch > 0 && <p><strong>{t(language, 'facilityMismatch')}:</strong>{itineraryResult.facilityMismatch}{t(language, 'facilityMismatchDetail')}</p>}
+                  {itineraryResult.facilityUnconfirmed > 0 && <p><strong>{t(language, 'facilityUnknown')}:</strong>{itineraryResult.facilityUnconfirmed}{t(language, 'facilityUnknownDetail')}</p>}
                 </div>}
                 <div className="spot-grid itinerary-grid">
                   {itineraryResult.suggestions.map((suggestion, index) => (
@@ -647,6 +739,7 @@ function App() {
                       favorite={favorites.includes(suggestion.spot.id)}
                       genre="指定なし"
                       itinerary={suggestion}
+                      language={language}
                       onFavorite={toggleFavorite}
                       onOpen={(spotId) => { rememberCurrentScrollPosition(); setView('spots'); setSearchSubmitted(true); openSpot(spotId) }}
                     />
@@ -656,21 +749,21 @@ function App() {
             ) : (
               <div className="itinerary-empty">
                 <h3>{itineraryResult.routesAvailable === 0
-                  ? itineraryResult.routesMissing > 0 ? 'この経路の移動時間は未登録です' : '観光スポットがありません'
-                  : facilityRequirements.length > 0 && (itineraryResult.facilityMismatch > 0 || itineraryResult.facilityUnconfirmed > 0) ? '選択したサポート条件に合う候補がありません'
-                  : '使える時間内の候補がありません'}</h3>
+                  ? itineraryResult.routesMissing > 0 ? t(language, 'noRoute') : t(language, 'noSpots')
+                  : facilityRequirements.length > 0 && (itineraryResult.facilityMismatch > 0 || itineraryResult.facilityUnconfirmed > 0) ? t(language, 'noSupportMatch')
+                  : t(language, 'noTimeMatch')}</h3>
                 <p>{itineraryResult.routesAvailable === 0
                   ? itineraryResult.routesMissing > 0
-                    ? `「${transportModeOptions.find((option) => option.value === transportMode)?.label}」は現在、選択した経路の移動時間データがありません。別の地点・移動手段を選んでください。`
-                    : 'スポット情報を追加すると、ここに候補が表示されます。'
+                    ? `“${transportLabel(language, transportMode)}”${t(language, 'noRouteDetail')}`
+                    : t(language, 'addSpotsHint')
                   : facilityRequirements.length > 0 && (itineraryResult.facilityMismatch > 0 || itineraryResult.facilityUnconfirmed > 0)
-                    ? '必要な設備は「あり」、避けたい障壁は「なし」と確認されたスポットだけが適合します。条件は自動で緩和しません。'
-                    : '登録済み経路の候補はありますが、移動・滞在・予備時間の合計が使える時間を超えています。時間や地点を変更してください。'}</p>
-                <div className="itinerary-filter-diagnostics" aria-label="候補を除外した理由">
-                  {itineraryResult.routesMissing > 0 && <p><strong>経路未登録：</strong>{itineraryResult.routesMissing}件は選択した経路の移動時間がありません。</p>}
-                  {itineraryResult.routesOverTime > 0 && <p><strong>時間超過：</strong>{itineraryResult.routesOverTime}件は利用可能時間を超えています。</p>}
-                  {facilityRequirements.length > 0 && itineraryResult.facilityMismatch > 0 && <p><strong>設備条件不一致：</strong>{itineraryResult.facilityMismatch}件は選択条件を満たしません。</p>}
-                  {facilityRequirements.length > 0 && itineraryResult.facilityUnconfirmed > 0 && <p><strong>設備情報未確認：</strong>{itineraryResult.facilityUnconfirmed}件は必要な設備・障壁の状態を確認できていません。</p>}
+                    ? t(language, 'supportMatchDetail')
+                    : t(language, 'overTimeHint')}</p>
+                <div className="itinerary-filter-diagnostics" aria-label={t(language, 'excludedReasons')}>
+                  {itineraryResult.routesMissing > 0 && <p><strong>{t(language, 'routeMissing')}:</strong>{itineraryResult.routesMissing}{t(language, 'routeMissingDetail')}</p>}
+                  {itineraryResult.routesOverTime > 0 && <p><strong>{t(language, 'overTime')}:</strong>{itineraryResult.routesOverTime}{t(language, 'overTimeDetail')}</p>}
+                  {facilityRequirements.length > 0 && itineraryResult.facilityMismatch > 0 && <p><strong>{t(language, 'facilityMismatch')}:</strong>{itineraryResult.facilityMismatch}{t(language, 'facilityMismatchDetail')}</p>}
+                  {facilityRequirements.length > 0 && itineraryResult.facilityUnconfirmed > 0 && <p><strong>{t(language, 'facilityUnknown')}:</strong>{itineraryResult.facilityUnconfirmed}{t(language, 'facilityUnknownDetail')}</p>}
                 </div>
               </div>
             )}
@@ -680,40 +773,40 @@ function App() {
         <section className="filter-panel" aria-labelledby="search-title">
           <div className="search-panel-heading">
             <div>
-              <p className="eyebrow muted-eyebrow">スポット検索</p>
-              <h1 id="search-title">行きたいスポットを探す</h1>
+              <p className="eyebrow muted-eyebrow">{t(language, 'spotSearch')}</p>
+              <h1 id="search-title">{t(language, 'findSpot')}</h1>
             </div>
             <span className="planner-mark" aria-hidden="true"><Search size={23} /></span>
           </div>
 
           <div className="keyword-field">
-            <label htmlFor="keyword-input"><Search size={16} /> キーワード検索</label>
-            <input id="keyword-input" value={keywordQuery} onChange={(event) => setKeywordQuery(event.target.value)} placeholder="例：ドライブ, カフェ, 温泉, 海鮮" />
+            <label htmlFor="keyword-input"><Search size={16} /> {t(language, 'keywordSearch')}</label>
+            <input id="keyword-input" value={keywordQuery} onChange={(event) => setKeywordQuery(event.target.value)} placeholder={t(language, 'keywordPlaceholder')} />
           </div>
 
-          <label className="spot-area-filter" htmlFor="spot-area-select"><span><MapPin size={17} /> エリア</span>
+          <label className="spot-area-filter" htmlFor="spot-area-select"><span><MapPin size={17} /> {t(language, 'area')}</span>
             <select id="spot-area-select" value={spotArea} onChange={(event) => setSpotArea(event.target.value as CityId | 'all')}>
-              <option value="all">すべてのエリア</option>
-              {Object.entries(cityNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              <option value="all">{t(language, 'allAreas')}</option>
+              {Object.keys(cityNames).map((id) => <option key={id} value={id}>{cityLabel(language, id)}</option>)}
             </select>
           </label>
 
           <fieldset className="genre-fieldset">
-            <legend>検索条件を追加 <span>興味のあるジャンル</span></legend>
+            <legend>{t(language, 'addSearchCondition')} <span>{t(language, 'genreInterest')}</span></legend>
             <div className="genre-options">
               {genres.map((item) => {
                 const Icon = item === '歴史・文化' ? Landmark : item === '自然' ? Leaf : item === '温泉' ? Waves : item === 'グルメ' ? UtensilsCrossed : Compass
                 return (
                   <button key={item} type="button" className={genre === item ? 'genre-choice selected' : 'genre-choice'} onClick={() => setGenre(item)} aria-pressed={genre === item}>
                     <span className="genre-icon"><Icon size={19} /></span>
-                    <span>{item === '指定なし' ? 'おまかせ' : item}</span>
+                    <span>{genreLabel(language, item === '指定なし' ? 'おまかせ' : item)}</span>
                   </button>
                 )
               })}
             </div>
           </fieldset>
 
-          <p className="search-footnote">検索条件を選ぶと一覧が更新されます。営業時間・料金はお出かけ前に公式情報をご確認ください。</p>
+          <p className="search-footnote">{t(language, 'searchFootnote')}</p>
         </section>
         )}
 
@@ -721,13 +814,13 @@ function App() {
         <section className="content-panel" aria-live="polite">
           <div className={view === 'mypage' ? 'section-heading my-page-heading' : 'section-heading'}>
             <div>
-              <p className="eyebrow muted-eyebrow">{view === 'spots' ? 'スポット検索' : view === 'favorites' ? '保存したスポット' : view === 'mypage' ? 'マイページ' : view === 'manage' ? 'スポット管理' : 'おすすめ'}</p>
-              <h2>{selectedSpot ? 'スポット詳細' : view === 'spots' ? '観光スポット' : view === 'favorites' ? 'お気に入り' : view === 'mypage' ? 'マイページ' : view === 'manage' ? 'スポット管理' : `${cityNames[city]}のおすすめ`}</h2>
+              <p className="eyebrow muted-eyebrow">{view === 'spots' ? t(language, 'spotSearch') : view === 'favorites' ? t(language, 'savedSpots') : view === 'mypage' ? t(language, 'mypage') : view === 'manage' ? 'スポット管理' : t(language, 'recommendations')}</p>
+              <h2>{selectedSpot ? t(language, 'spotDetail') : view === 'spots' ? t(language, 'sightseeingSpots') : view === 'favorites' ? t(language, 'favorites') : view === 'mypage' ? t(language, 'mypage') : view === 'manage' ? 'スポット管理' : `${cityLabel(language, city)} ${t(language, 'recommendations')}`}</h2>
             </div>
             {selectedSpot ? (
-              <button className="text-button back-button" onClick={() => window.history.back()}><ArrowLeft size={16} /> 一覧に戻る</button>
+              <button className="text-button back-button" onClick={() => window.history.back()}><ArrowLeft size={16} /> {t(language, 'listBack')}</button>
             ) : view !== 'mypage' && view !== 'manage' && (
-              <span className="result-count">{visibleSpots.length}<span> 件</span></span>
+              <span className="result-count">{visibleSpots.length}<span> {t(language, 'count')}</span></span>
             )}
           </div>
 
@@ -765,6 +858,8 @@ function App() {
               onOpenSpotManager={() => { setView('manage'); setSelectedId(null) }}
               spots={spots}
               visitRecords={visitRecords}
+              language={language}
+              onLanguageChange={changeLanguage}
               onOpenSpot={(spotId) => { setView('spots'); setSearchSubmitted(true); openSpot(spotId) }}
               onRemoveVisit={toggleVisitRecord}
             />
@@ -782,41 +877,41 @@ function App() {
                   swipeStartX.current = null
                 }}
               >
-                <img src={displayedPhoto} alt={`${selectedSpot.name}の写真 ${selectedPhotoIndex + 1}`} onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
-                <span className="image-label">イメージ写真</span>
+                <img src={displayedPhoto} alt={language === 'en' ? `${selectedDisplaySpot?.name} photo ${selectedPhotoIndex + 1}` : `${selectedSpot.name}の写真 ${selectedPhotoIndex + 1}`} onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
+                <span className="image-label">{t(language, 'imageLabel')}</span>
                 {selectedPhotos.length > 1 && (
                   <>
-                    <button className="gallery-arrow gallery-previous" type="button" aria-label="前の写真" onClick={() => changeSpotPhoto(-1)}><ChevronLeft size={20} /></button>
-                    <button className="gallery-arrow gallery-next" type="button" aria-label="次の写真" onClick={() => changeSpotPhoto(1)}><ChevronRight size={20} /></button>
+                    <button className="gallery-arrow gallery-previous" type="button" aria-label={t(language, 'previousPhoto')} onClick={() => changeSpotPhoto(-1)}><ChevronLeft size={20} /></button>
+                    <button className="gallery-arrow gallery-next" type="button" aria-label={t(language, 'nextPhoto')} onClick={() => changeSpotPhoto(1)}><ChevronRight size={20} /></button>
                     <span className="gallery-count">{selectedPhotoIndex + 1} / {selectedPhotos.length}</span>
                   </>
                 )}
-                <button className={favorites.includes(selectedSpot.id) ? 'favorite-button is-favorite' : 'favorite-button'} aria-label={favorites.includes(selectedSpot.id) ? 'お気に入りを解除' : 'お気に入りに追加'} title={favorites.includes(selectedSpot.id) ? 'お気に入りを解除' : 'お気に入りに追加'} onClick={() => toggleFavorite(selectedSpot.id)}>
+                <button className={favorites.includes(selectedSpot.id) ? 'favorite-button is-favorite' : 'favorite-button'} aria-label={favorites.includes(selectedSpot.id) ? t(language, 'favoriteRemove') : t(language, 'favoriteAdd')} title={favorites.includes(selectedSpot.id) ? t(language, 'favoriteRemove') : t(language, 'favoriteAdd')} onClick={() => toggleFavorite(selectedSpot.id)}>
                   <Heart size={19} fill={favorites.includes(selectedSpot.id) ? 'currentColor' : 'none'} />
                 </button>
               </div>
               {selectedPhotos.length > 1 && (
-                <div className="detail-gallery-thumbnails" aria-label="写真一覧">
+                <div className="detail-gallery-thumbnails" aria-label={t(language, 'photoList')}>
                   {selectedPhotos.map((photo, index) => (
-                    <button className={index === selectedPhotoIndex ? 'gallery-thumbnail active' : 'gallery-thumbnail'} type="button" key={`${selectedSpot.id}-photo-${index}`} aria-label={`写真 ${index + 1} を表示`} aria-pressed={index === selectedPhotoIndex} onClick={() => setSelectedPhotoIndex(index)}>
+                    <button className={index === selectedPhotoIndex ? 'gallery-thumbnail active' : 'gallery-thumbnail'} type="button" key={`${selectedSpot.id}-photo-${index}`} aria-label={formatMessage(language, 'showPhoto', { n: index + 1 })} aria-pressed={index === selectedPhotoIndex} onClick={() => setSelectedPhotoIndex(index)}>
                       <img src={photo} alt="" onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
                     </button>
                   ))}
                 </div>
               )}
               <div className="detail-copy">
-                <div className="spot-meta"><span>{selectedSpot.cityName}</span><span>{selectedSpot.genre}</span><span><Timer size={14} /> 約{selectedSpot.stayMinutes}分</span></div>
-                <h3>{selectedSpot.name}</h3>
-                <p className="detail-description">{selectedSpot.summary}</p>
-                {(selectedSpot.openingHours || selectedSpot.closedDays || selectedSpot.price || selectedSpot.address) && (
+                <div className="spot-meta"><span>{selectedDisplaySpot?.cityName}</span><span>{selectedDisplaySpot?.genre}</span><span><Timer size={14} /> {formatMessage(language, 'stayApprox', { n: selectedSpot.stayMinutes })}</span></div>
+                <h3>{selectedDisplaySpot?.name}</h3>
+                <p className="detail-description">{selectedDisplaySpot?.summary}</p>
+                {(selectedDisplaySpot?.openingHours || selectedDisplaySpot?.closedDays || selectedDisplaySpot?.price || selectedDisplaySpot?.address) && (
                   <dl className="spot-info">
                     {[
-                      ['営業時間', selectedSpot.openingHours],
-                      ['休業日', selectedSpot.closedDays],
-                      ['料金・予算', selectedSpot.price],
-                      ['住所', selectedSpot.address],
+                      [t(language, 'openingHours'), selectedDisplaySpot?.openingHours],
+                      [t(language, 'closedDays'), selectedDisplaySpot?.closedDays],
+                      [t(language, 'price'), selectedDisplaySpot?.price],
+                      [t(language, 'address'), selectedDisplaySpot?.address],
                     ].filter((item): item is [string, string] => Boolean(item[1])).map(([label, value]) => (
-                      <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+                      <div key={label}><dt>{label}</dt><dd>{value}{language === 'en' && label === t(language, 'address') && selectedSpot.address && value !== selectedSpot.address && <small className="original-address">{t(language, 'japaneseAddress')}{selectedSpot.address}</small>}</dd></div>
                     ))}
                   </dl>
                 )}
@@ -828,143 +923,143 @@ function App() {
                   const allUnconfirmed = unconfirmedCount === facilityDefinitions.length
                   return (
                     <section className="facility-detail" aria-labelledby="facility-detail-title">
-                      <h4 id="facility-detail-title">設備・バリアフリー情報</h4>
+                      <h4 id="facility-detail-title">{t(language, 'facilityInfo')}</h4>
                       {allUnconfirmed ? (
-                        <p className="facility-unconfirmed-message"><CircleHelp size={17} aria-hidden="true" />設備・バリアフリー情報は現在確認中です</p>
+                        <p className="facility-unconfirmed-message"><CircleHelp size={17} aria-hidden="true" />{t(language, 'checkingFacilities')}</p>
                       ) : present.length ? (
-                        <div className="facility-positive-grid" aria-label="ありと確認された設備">
+                          <div className="facility-positive-grid" aria-label={language === 'en' ? 'Facilities confirmed available' : 'ありと確認された設備'}>
                           {present.map(({ key, label }) => {
                             const Icon = key === 'nursingRoom' || key === 'diaperChanging' || key === 'strollerAccess' ? Baby : key === 'wheelchairParking' ? ParkingCircle : Check
-                            return <div className="facility-positive-item" key={key}><Icon size={18} aria-hidden="true" /><span>{label}</span></div>
+                            return <div className="facility-positive-item" key={key}><Icon size={18} aria-hidden="true" /><span>{facilityLabel(language, key, label)}</span></div>
                           })}
                         </div>
-                      ) : <p className="facility-none-positive">「あり」と確認された設備はありません。</p>}
-                      {barriers.length > 0 && <p className="facility-barrier-warning"><TriangleAlert size={18} aria-hidden="true" /><span><strong>移動上の注意：</strong>{barriers.map(({ label }) => label).join('・')}があります。</span></p>}
-                      {facilityInfo.notes.trim() && <p className="facility-notes"><TriangleAlert size={17} aria-hidden="true" /><span><strong>安全・利用上の補足：</strong>{facilityInfo.notes}</span></p>}
-                      {unconfirmedCount > 0 && !allUnconfirmed && <p className="facility-unknown-note"><CircleHelp size={15} aria-hidden="true" />未確認の項目があります。詳細で状態をご確認ください。</p>}
+                      ) : <p className="facility-none-positive">{t(language, 'noConfirmedFacility')}</p>}
+                      {barriers.length > 0 && <p className="facility-barrier-warning"><TriangleAlert size={18} aria-hidden="true" /><span><strong>{t(language, 'mobilityCaution')}</strong>{barriers.map(({ key, label }) => facilityLabel(language, key, label)).join(language === 'en' ? ', ' : '・')}{t(language, 'hasBarrier')}</span></p>}
+                      {facilityInfo.notes.trim() && <p className="facility-notes"><TriangleAlert size={17} aria-hidden="true" /><span><strong>{t(language, 'safetyNote')}</strong>{facilityInfo.notes}</span></p>}
+                      {unconfirmedCount > 0 && !allUnconfirmed && <p className="facility-unknown-note"><CircleHelp size={15} aria-hidden="true" />{t(language, 'unconfirmedItems')}</p>}
                       <details className="facility-more-details">
-                        <summary><span>詳しい設備情報を見る（13項目）</span><ChevronDown className="facility-chevron-closed" size={18} aria-hidden="true" /><ChevronUp className="facility-chevron-open" size={18} aria-hidden="true" /></summary>
-                        <p className="facility-detail-note">「未確認」は情報が確認できていない状態です。段差・階段・急な坂道は障壁の有無を示します。</p>
+                        <summary><span>{t(language, 'facilityDetails')}</span><ChevronDown className="facility-chevron-closed" size={18} aria-hidden="true" /><ChevronUp className="facility-chevron-open" size={18} aria-hidden="true" /></summary>
+                        <p className="facility-detail-note">{t(language, 'unconfirmedMeaning')}</p>
                         {(['support', 'barrier'] as const).map((group) => (
                           <div className="facility-detail-group" key={group}>
-                            <h5>{group === 'support' ? '設備・対応' : '移動上の障壁'}</h5>
+                            <h5>{group === 'support' ? t(language, 'facilitiesAndSupport') : t(language, 'mobilityBarriers')}</h5>
                             <div className="facility-detail-list">
                               {facilityDefinitions.filter((definition) => definition.group === group).map(({ key, label }) => {
                                 const entry = facilityInfo[key]
                                 const Icon = entry.status === 'present' ? Check : entry.status === 'absent' ? X : CircleHelp
-                                return <div className="facility-detail-item" key={key}><span className="facility-detail-label">{label}</span><span className={`facility-status is-${entry.status}`}><Icon size={15} aria-hidden="true" />{facilityStatusLabels[entry.status]}</span>{(entry.source || entry.checkedAt) && <small className="facility-source">{entry.source && `情報源：${entry.source}`}{entry.source && entry.checkedAt ? ' ・ ' : ''}{entry.checkedAt && `確認日：${entry.checkedAt}`}</small>}</div>
+                                return <div className="facility-detail-item" key={key}><span className="facility-detail-label">{facilityLabel(language, key, label)}</span><span className={`facility-status is-${entry.status}`}><Icon size={15} aria-hidden="true" />{facilityStatusLabel(language, entry.status)}</span>{(entry.source || entry.checkedAt) && <small className="facility-source">{entry.source && `${t(language, 'source')}${entry.source}`}{entry.source && entry.checkedAt ? ' ・ ' : ''}{entry.checkedAt && `${t(language, 'checkedDate')}${entry.checkedAt}`}</small>}</div>
                               })}
                             </div>
                           </div>
                         ))}
-                        {facilityInfo.notes.trim() && <p className="facility-notes facility-notes-expanded">補足事項：{facilityInfo.notes}</p>}
+                        {facilityInfo.notes.trim() && <p className="facility-notes facility-notes-expanded">{t(language, 'notes')}{facilityInfo.notes}</p>}
                       </details>
                     </section>
                   )
                 })()}
                 <p className="verification-note">
-                  {selectedSpot.infoSource ? `情報元: ${selectedSpot.infoSource}。` : ''}
-                  資料記載の情報です。営業時間・料金・所在地は変更される場合があるため、訪問前に公式情報をご確認ください。
+                  {selectedSpot.infoSource ? `${t(language, 'sourceInfo')}${selectedSpot.infoSource}。` : ''}
+                  {t(language, 'sourceDisclaimer')}{language === 'en' && <><br />{t(language, 'originalLanguageNote')}</>}
                 </p>
                 <button className={visitRecords.some((record) => record.spotId === selectedSpot.id) ? 'visit-button is-visited' : 'visit-button'} onClick={() => toggleVisitRecord(selectedSpot.id)}>
                   <Check size={16} />
-                  {visitRecords.some((record) => record.spotId === selectedSpot.id) ? '訪問記録を取り消す' : '訪問済みにする'}
+                  {visitRecords.some((record) => record.spotId === selectedSpot.id) ? t(language, 'visitRemove') : t(language, 'markVisited')}
                 </button>
                 <a className="map-link" href={mapUrl(selectedSpot)} target="_blank" rel="noreferrer">
-                  <MapPin size={17} /> 行き方を地図で確認 <ExternalLink size={15} />
+                  <MapPin size={17} /> {t(language, 'directions')} <ExternalLink size={15} />
                 </a>
               </div>
 
               <div className="related-section">
                 <div className="related-heading">
-                  <div><h3>もう1か所の候補</h3></div>
+                  <div><h3>{t(language, 'moreNearby')}</h3></div>
                   <Sparkles size={20} className="sparkle-icon" />
                 </div>
-                <p className="related-note">組み合わせ候補です。移動手段・所要時間は経路検索でご確認ください。</p>
+                <p className="related-note">{t(language, 'relatedHint')}</p>
                 {displayedRelatedSpots.length ? (
                   <div className="related-list">
-                    {displayedRelatedSpots.map((spot) => <SpotRow key={spot.id} spot={spot} onOpen={openSpot} />)}
+                    {displayedRelatedSpots.map((spot) => <SpotRow key={spot.id} spot={spot} language={language} onOpen={openSpot} />)}
                   </div>
-                ) : <p className="empty-related">候補を準備中です。</p>}
-                {relatedSpots.length > 3 && <button className="text-button more-button" onClick={() => setShowMorePairs((current) => !current)}>{showMorePairs ? '閉じる' : 'もっと見る'} <ArrowRight size={15} /></button>}
+                ) : <p className="empty-related">{t(language, 'preparingCandidates')}</p>}
+                {relatedSpots.length > 3 && <button className="text-button more-button" onClick={() => setShowMorePairs((current) => !current)}>{showMorePairs ? t(language, 'close') : t(language, 'showMore')} <ArrowRight size={15} /></button>}
               </div>
             </article>
           ) : visibleSpots.length ? (
             <>
-              <p className="results-caption">条件に合う場所から、立ち寄り先を選びましょう。</p>
+              <p className="results-caption">{t(language, 'resultCaption')}</p>
               <div className="spot-grid">
                 {visibleSpots.map((spot, index) => (
-                  <SpotCard key={spot.id} spot={spot} index={index} favorite={favorites.includes(spot.id)} genre={genre} onFavorite={toggleFavorite} onOpen={openSpot} />
+                  <SpotCard key={spot.id} spot={spot} index={index} favorite={favorites.includes(spot.id)} genre={genre} language={language} onFavorite={toggleFavorite} onOpen={openSpot} />
                 ))}
               </div>
             </>
           ) : (
             <div className="empty-state">
               <div className="empty-icon"><Compass size={25} /></div>
-              <h3>{view === 'favorites' ? 'お気に入りはまだありません' : '条件に合うスポットがありません'}</h3>
-              <p>{view === 'favorites' ? '気になるスポットのハートを押して保存できます。' : '検索条件を変更して、もう一度探してみてください。'}</p>
+              <h3>{view === 'favorites' ? t(language, 'noFavorites') : t(language, 'noMatchingSpots')}</h3>
+              <p>{view === 'favorites' ? t(language, 'favoriteHint') : t(language, 'changeSearch')}</p>
               {view === 'favorites' ? (
-                <button className="text-button" onClick={() => { setView('spots'); setSearchSubmitted(false) }}>スポットを探す <ArrowRight size={16} /></button>
-              ) : <button className="text-button" onClick={() => { setSpotArea('all'); setGenre('指定なし'); setKeywordQuery('') }}>検索条件をクリア</button>}
+                <button className="text-button" onClick={() => { setView('spots'); setSearchSubmitted(false) }}>{t(language, 'findSpots')} <ArrowRight size={16} /></button>
+              ) : <button className="text-button" onClick={() => { setSpotArea('all'); setGenre('指定なし'); setKeywordQuery('') }}>{t(language, 'clearSearch')}</button>}
             </div>
           )}
 
-          <footer className="content-footer"><span>やまぐち＋1</span><span>移動のきっかけを、もうひとつ。</span></footer>
+          <footer className="content-footer"><span>やまぐち＋1</span><span>{t(language, 'appTagline')}</span></footer>
         </section>
         )}
       </main>
-      <nav className="mobile-tabbar" aria-label="ページ">
+      <nav className="mobile-tabbar" aria-label={t(language, 'pages')}>
         <button className={view === 'home' ? 'mobile-tab active' : 'mobile-tab'} aria-current={view === 'home' ? 'page' : undefined} onClick={() => { setView('home'); setItinerarySearchOpen(false); setSelectedId(null) }}>
-          <House size={19} /> ホーム
+          <House size={19} /> {t(language, 'home')}
         </button>
         <button className={view === 'spots' ? 'mobile-tab active' : 'mobile-tab'} aria-current={view === 'spots' ? 'page' : undefined} onClick={() => { setView('spots'); setSearchSubmitted(false); setSelectedId(null) }}>
-          <Search size={19} /> スポット
+          <Search size={19} /> {t(language, 'spots')}
         </button>
         <button className={view === 'favorites' ? 'mobile-tab active' : 'mobile-tab'} aria-current={view === 'favorites' ? 'page' : undefined} onClick={() => { setView('favorites'); setSelectedId(null) }}>
-          <Heart size={19} /> <span className="mobile-tab-label">お気に入り <span className="tab-badge">{favorites.length}</span></span>
+          <Heart size={19} /> <span className="mobile-tab-label">{t(language, 'favorites')} <span className="tab-badge">{favorites.length}</span></span>
         </button>
         <button className={view === 'mypage' || view === 'manage' ? 'mobile-tab active' : 'mobile-tab'} aria-current={view === 'mypage' || view === 'manage' ? 'page' : undefined} onClick={() => { setView('mypage'); setSelectedId(null) }}>
-          <UserRound size={19} /> マイページ
+          <UserRound size={19} /> {t(language, 'mypage')}
         </button>
       </nav>
     </div>
   )
 }
 
-function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFavorites, onOpenSpotManager, spots, visitRecords, onOpenSpot, onRemoveVisit }: { origin: string; cityName: string; duration: number; genre: Genre | '指定なし'; favoriteCount: number; onOpenFavorites: () => void; onOpenSpotManager: () => void; spots: Spot[]; visitRecords: VisitRecord[]; onOpenSpot: (spotId: string) => void; onRemoveVisit: (spotId: string) => void }) {
-  const durationLabel = duration < 60 ? `${duration}分ほど` : `${duration / 60}時間ほど`
+function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFavorites, onOpenSpotManager, spots, visitRecords, onOpenSpot, onRemoveVisit, language }: { origin: string; cityName: string; duration: number; genre: Genre | '指定なし'; favoriteCount: number; onOpenFavorites: () => void; onOpenSpotManager: () => void; spots: Spot[]; visitRecords: VisitRecord[]; onOpenSpot: (spotId: string) => void; onRemoveVisit: (spotId: string) => void; language: Language; onLanguageChange: (language: Language) => void }) {
+  const durationLabel = duration < 60 ? language === 'en' ? `${duration} min` : `${duration}分ほど` : language === 'en' ? `${duration / 60} ${duration === 60 ? 'hour' : 'hours'}` : `${duration / 60}時間ほど`
 
   return (
     <div className="my-page">
       <section className="my-profile">
         <span className="profile-avatar"><UserRound size={24} /></span>
         <div>
-          <h3>ゲスト</h3>
-          <p>この端末で旅行記録を保存中</p>
+          <h3>{t(language, 'guest')}</h3>
+          <p>{t(language, 'localRecords')}</p>
         </div>
-        <div className="my-profile-stats" aria-label="保存件数">
-          <span><strong>{favoriteCount}</strong>お気に入り</span>
-          <span><strong>{visitRecords.length}</strong>訪問記録</span>
+        <div className="my-profile-stats" aria-label={t(language, 'savedCount')}>
+          <span><strong>{favoriteCount}</strong>{t(language, 'favorites')}</span>
+          <span><strong>{visitRecords.length}</strong>{t(language, 'visitCount')}</span>
         </div>
       </section>
 
       <button className="my-page-link" onClick={onOpenFavorites}>
         <span className="my-page-link-icon"><Heart size={19} /></span>
-        <span className="my-page-link-copy"><strong>お気に入りスポット</strong><small>保存した場所を一覧で見る</small></span>
+        <span className="my-page-link-copy"><strong>{t(language, 'favoriteSpots')}</strong><small>{t(language, 'viewSavedPlaces')}</small></span>
         <span className="my-page-favorite-count">{favoriteCount}</span>
         <ArrowRight size={17} />
       </button>
 
       <button className="my-page-link" onClick={onOpenSpotManager}>
         <span className="my-page-link-icon"><ListPlus size={19} /></span>
-        <span className="my-page-link-copy"><strong>スポット管理</strong><small>スポットの追加・編集・削除</small></span>
+        <span className="my-page-link-copy"><strong>{t(language, 'spotManagement')}</strong><small>{t(language, 'spotManagementHint')}</small></span>
         <span className="my-page-favorite-count">{spots.length}</span>
         <ArrowRight size={17} />
       </button>
 
       <section className="travel-records">
         <div className="settings-heading">
-          <div><h3>旅行記録</h3></div>
+          <div><h3>{t(language, 'travelRecords')}</h3></div>
           <span className="record-count">{visitRecords.length}</span>
         </div>
         {visitRecords.length ? (
@@ -972,15 +1067,16 @@ function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFa
             {visitRecords.map((record) => {
               const spot = spots.find((item) => item.id === record.spotId)
               if (!spot) return null
+              const displaySpot = localizeSpot(spot, language)
 
               return (
                 <article className="travel-record" key={record.spotId}>
                   <button className="travel-record-open" onClick={() => onOpenSpot(spot.id)}>
                     <span className="record-pin"><MapPin size={17} /></span>
-                    <span className="travel-record-copy"><strong>{spot.name}</strong><small>{spot.cityName} ・ {spot.genre}</small></span>
-                    <span className="travel-record-date">{formatVisitDate(record.visitedAt)}</span>
+                    <span className="travel-record-copy"><strong>{displaySpot.name}</strong><small>{displaySpot.cityName} ・ {displaySpot.genre}</small></span>
+                    <span className="travel-record-date">{formatVisitDate(record.visitedAt, language)}</span>
                   </button>
-                  <button className="remove-record" aria-label={`${spot.name}の旅行記録を削除`} title="旅行記録を削除" onClick={() => onRemoveVisit(spot.id)}>
+                  <button className="remove-record" aria-label={language === 'en' ? `Delete visit record for ${displaySpot.name}` : `${spot.name}の旅行記録を削除`} title={language === 'en' ? 'Delete visit record' : '旅行記録を削除'} onClick={() => onRemoveVisit(spot.id)}>
                     <Trash2 size={16} />
                   </button>
                 </article>
@@ -988,24 +1084,24 @@ function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFa
             })}
           </div>
         ) : (
-          <p className="travel-record-empty">まだ旅行記録はありません。スポット詳細で「訪問済みにする」と記録できます。</p>
+          <p className="travel-record-empty">{t(language, 'noTravelRecords')}</p>
         )}
       </section>
 
       <section className="travel-settings">
         <div className="settings-heading">
-          <div><h3>現在の検索条件</h3></div>
+          <div><h3>{t(language, 'currentConditions')}</h3></div>
           <Compass size={20} />
         </div>
         <dl>
-          <div><dt>出発地</dt><dd>{origin || '未設定'}</dd></div>
-          <div><dt>訪問エリア</dt><dd>{cityName}</dd></div>
-          <div><dt>使える時間</dt><dd>{durationLabel}</dd></div>
-          <div><dt>ジャンル</dt><dd>{genre === '指定なし' ? 'おまかせ' : genre}</dd></div>
+          <div><dt>{t(language, 'origin')}</dt><dd>{localizeText(language, origin) || t(language, 'unset')}</dd></div>
+          <div><dt>{t(language, 'visitArea')}</dt><dd>{localizeText(language, cityName)}</dd></div>
+          <div><dt>{t(language, 'availableTime')}</dt><dd>{durationLabel}</dd></div>
+          <div><dt>{t(language, 'genre')}</dt><dd>{genreLabel(language, genre === '指定なし' ? 'おまかせ' : genre)}</dd></div>
         </dl>
       </section>
 
-      <p className="my-page-note">旅行記録とお気に入りはこのブラウザー内に保存されます。アカウント登録や端末間の同期には対応していません。</p>
+      <p className="my-page-note">{t(language, 'localStorageNote')}</p>
     </div>
   )
 }
@@ -1456,56 +1552,58 @@ function SpotManager({ spots, favorites, visits, storageError, onSaveSpot, onDel
   )
 }
 
-function SpotCard({ spot, index, favorite, genre, itinerary, onFavorite, onOpen }: { spot: Spot; index: number; favorite: boolean; genre: Genre | '指定なし'; itinerary?: ItinerarySuggestion; onFavorite: (id: string) => void; onOpen: (id: string) => void }) {
-  const reason = genre !== '指定なし' && spot.genre === genre
-    ? '選択ジャンルと一致'
-    : spot.localPick ? '地域おすすめ（試作）' : 'エリア内の候補'
+function SpotCard({ spot, index, favorite, genre, itinerary, language, onFavorite, onOpen }: { spot: Spot; index: number; favorite: boolean; genre: Genre | '指定なし'; itinerary?: ItinerarySuggestion; language: Language; onFavorite: (id: string) => void; onOpen: (id: string) => void }) {
+  const displaySpot = localizeSpot(spot, language)
+  const reason = language === 'en'
+    ? genre !== '指定なし' && spot.genre === genre ? 'Matches category' : spot.localPick ? 'Local pick (demo)' : 'In this area'
+    : genre !== '指定なし' && spot.genre === genre ? '選択ジャンルと一致' : spot.localPick ? '地域おすすめ（試作）' : 'エリア内の候補'
 
   return (
     <article className="spot-card" style={{ animationDelay: `${index * 70}ms` }}>
       <div className="spot-card-photo">
-        <button className={`spot-image image-tone-${spot.imageTone}`} onClick={() => onOpen(spot.id)} aria-label={`${spot.name}の詳細を見る`}>
+        <button className={`spot-image image-tone-${spot.imageTone}`} onClick={() => onOpen(spot.id)} aria-label={language === 'en' ? `View details for ${displaySpot.name}` : `${spot.name}の詳細を見る`}>
           <img src={spot.image} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
-          <span className="image-label">イメージ写真</span>
-          <span className="image-city">{spot.cityName}</span>
+          <span className="image-label">{t(language, 'imageLabel')}</span>
+          <span className="image-city">{displaySpot.cityName}</span>
         </button>
-        <button className={favorite ? 'card-favorite is-favorite' : 'card-favorite'} onClick={() => onFavorite(spot.id)} aria-label={favorite ? 'お気に入りを解除' : 'お気に入りに追加'} title={favorite ? 'お気に入りを解除' : 'お気に入りに追加'}>
+        <button className={favorite ? 'card-favorite is-favorite' : 'card-favorite'} onClick={() => onFavorite(spot.id)} aria-label={favorite ? t(language, 'favoriteRemove') : t(language, 'favoriteAdd')} title={favorite ? t(language, 'favoriteRemove') : t(language, 'favoriteAdd')}>
           <Heart size={18} fill={favorite ? 'currentColor' : 'none'} />
         </button>
       </div>
       <div className="card-copy">
-        <div className="spot-meta"><span>{spot.genre}</span><span><Timer size={13} /> 約{itinerary?.stayMinutes ?? spot.stayMinutes}分</span></div>
+        <div className="spot-meta"><span>{displaySpot.genre}</span><span><Timer size={13} /> {formatMessage(language, 'stayApprox', { n: itinerary?.stayMinutes ?? spot.stayMinutes })}</span></div>
         <p className="recommendation-reason"><Sparkles size={12} /> {reason}</p>
         <div className="card-title-row">
-          <button className="spot-title" onClick={() => onOpen(spot.id)}>{spot.name}</button>
+        <button className="spot-title" onClick={() => onOpen(spot.id)}>{displaySpot.name}</button>
         </div>
         {itinerary && (
           <div className="itinerary-details">
-            <div><span>出発地から</span><strong>{itinerary.outboundMinutes}分</strong></div>
-            <div><span>滞在（{travelPaceLabels[itinerary.pace]}）</span><strong>{itinerary.stayMinutes}分</strong></div>
-            <div><span>目的地まで</span><strong>{itinerary.returnMinutes}分</strong></div>
-            <div><span>予備時間</span><strong>{itinerary.reserveMinutes}分</strong></div>
-            {itinerary.airportTimeBreakdown.arrivalPreparationMinutes > 0 && <div><span>到着後の準備</span><strong>{itinerary.airportTimeBreakdown.arrivalPreparationMinutes}分</strong></div>}
-            {itinerary.airportTimeBreakdown.boardingPreparationMinutes > 0 && <div><span>搭乗準備</span><strong>{itinerary.airportTimeBreakdown.boardingPreparationMinutes}分</strong></div>}
-            {itinerary.airportTimeBreakdown.rentalCarReturnMinutes > 0 && <div><span>レンタカー返却</span><strong>{itinerary.airportTimeBreakdown.rentalCarReturnMinutes}分</strong></div>}
-            {itinerary.airportTimeBreakdown.totalMinutes > 0 && <div><span>空港関連合計</span><strong>{itinerary.airportTimeBreakdown.totalMinutes}分</strong></div>}
-            <div className="itinerary-total"><span>合計</span><strong>{itinerary.totalMinutes}分</strong></div>
-            <div className="itinerary-remaining"><span>残り</span><strong>{itinerary.remainingMinutes}分</strong></div>
-            <p>{itinerary.reason} 推奨{itinerary.recommendedStayMinutes}分を{travelPaceLabels[itinerary.pace]}の設定で調整しています。</p>
+            <div><span>{language === 'en' ? 'From start' : '出発地から'}</span><strong>{itinerary.outboundMinutes} {t(language, 'minutes')}</strong></div>
+            <div><span>{language === 'en' ? `Stay (${paceLabel(language, itinerary.pace)})` : `滞在（${paceLabel(language, itinerary.pace)}）`}</span><strong>{itinerary.stayMinutes} {t(language, 'minutes')}</strong></div>
+            <div><span>{language === 'en' ? 'To destination' : '目的地まで'}</span><strong>{itinerary.returnMinutes} {t(language, 'minutes')}</strong></div>
+            <div><span>{t(language, 'reserveTime')}</span><strong>{itinerary.reserveMinutes} {t(language, 'minutes')}</strong></div>
+            {itinerary.airportTimeBreakdown.arrivalPreparationMinutes > 0 && <div><span>{t(language, 'arrivalPreparation')}</span><strong>{itinerary.airportTimeBreakdown.arrivalPreparationMinutes} {t(language, 'minutes')}</strong></div>}
+            {itinerary.airportTimeBreakdown.boardingPreparationMinutes > 0 && <div><span>{t(language, 'boardingPreparation')}</span><strong>{itinerary.airportTimeBreakdown.boardingPreparationMinutes} {t(language, 'minutes')}</strong></div>}
+            {itinerary.airportTimeBreakdown.rentalCarReturnMinutes > 0 && <div><span>{t(language, 'rentalCarReturn')}</span><strong>{itinerary.airportTimeBreakdown.rentalCarReturnMinutes} {t(language, 'minutes')}</strong></div>}
+            {itinerary.airportTimeBreakdown.totalMinutes > 0 && <div><span>{t(language, 'airportSettings')} total</span><strong>{itinerary.airportTimeBreakdown.totalMinutes} {t(language, 'minutes')}</strong></div>}
+            <div className="itinerary-total"><span>{language === 'en' ? 'Total' : '合計'}</span><strong>{itinerary.totalMinutes} {t(language, 'minutes')}</strong></div>
+            <div className="itinerary-remaining"><span>{language === 'en' ? 'Remaining' : '残り'}</span><strong>{itinerary.remainingMinutes} {t(language, 'minutes')}</strong></div>
+            <p>{itinerary.reason} {language === 'en' ? `The recommended ${itinerary.recommendedStayMinutes} min stay is adjusted for a ${paceLabel(language, itinerary.pace).toLowerCase()} pace.` : `推奨${itinerary.recommendedStayMinutes}分を${paceLabel(language, itinerary.pace)}の設定で調整しています。`}</p>
           </div>
         )}
-        <p className="card-summary">{spot.summary}</p>
-        <button className="card-open" onClick={() => onOpen(spot.id)}>詳細を見る <ArrowRight size={15} /></button>
+        <p className="card-summary">{displaySpot.summary}</p>
+        <button className="card-open" onClick={() => onOpen(spot.id)}>{language === 'en' ? 'View details' : '詳細を見る'} <ArrowRight size={15} /></button>
       </div>
     </article>
   )
 }
 
-function SpotRow({ spot, onOpen }: { spot: Spot; onOpen: (id: string) => void }) {
+function SpotRow({ spot, language, onOpen }: { spot: Spot; language: Language; onOpen: (id: string) => void }) {
+  const displaySpot = localizeSpot(spot, language)
   return (
     <button className="related-row" onClick={() => onOpen(spot.id)}>
       <span className={`related-thumb image-tone-${spot.imageTone}`}><img src={spot.image} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} /></span>
-      <span className="related-row-copy"><strong>{spot.name}</strong><small>{spot.cityName} ・ {spot.genre} ・ 約{spot.stayMinutes}分</small></span>
+      <span className="related-row-copy"><strong>{displaySpot.name}</strong><small>{displaySpot.cityName} ・ {displaySpot.genre} ・ {formatMessage(language, 'stayApprox', { n: spot.stayMinutes })}</small></span>
       <ArrowRight size={17} />
     </button>
   )
