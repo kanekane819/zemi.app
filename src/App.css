@@ -1357,6 +1357,11 @@
   gap: 13px;
 }
 
+.spot-grid-enter {
+  animation: card-enter 420ms ease both;
+}
+.spot-grid-no-enter { animation: none; }
+
 .spot-card {
   position: relative;
   min-width: 0;
@@ -1364,7 +1369,6 @@
   border: 1px solid #dce5ed;
   border-radius: 6px;
   background: #fff;
-  animation: card-enter 420ms both;
 }
 
 .spot-card-main-content {
@@ -2492,6 +2496,16 @@ html[lang="en"] .itinerary-screen { min-width: 0; }
   html[lang="en"] .facility-positive-item { min-height: 40px; font-size: 12px; }
 }
 
+@media (max-width: 430px) {
+  html:lang(en) .spot-card-photo .image-label,
+  html:lang(en) .spot-card-photo .image-city {
+    max-width: calc(50% - 12px);
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 /* Accessibility refinements for the public-facing app. */
 html { scroll-padding-top: calc(56px + env(safe-area-inset-top, 0px) + 10px); }
 @media (max-width: 700px) {
@@ -2646,6 +2660,27 @@ html { scroll-padding-top: calc(56px + env(safe-area-inset-top, 0px) + 10px); }
 .facility-more-details summary:focus-visible { outline: 3px solid #282991; outline-offset: 2px; border-radius: 5px; }
 .facility-more-details .facility-detail-group { padding: 8px 0; border-top: 1px solid #eeeeF4; }
 .facility-notes-expanded { margin-bottom: 2px; }
+.spot-source-details { margin-top: 16px; padding-top: 5px; border-top: 1px solid #e0e1ed; }
+.spot-source-details summary { display: flex; min-height: 44px; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; padding: 4px 2px; color: #282991; font-size: 13px; font-weight: 700; cursor: pointer; list-style: none; }
+.spot-source-details summary::-webkit-details-marker { display: none; }
+.spot-source-summary-title,
+.spot-source-summary-end { display: inline-flex; min-width: 0; align-items: center; gap: 7px; }
+.spot-source-summary-title svg,
+.spot-source-summary-end svg { flex: 0 0 auto; }
+.spot-source-summary-end { margin-left: auto; color: #50516a; font-size: 11px; font-weight: 600; }
+.spot-source-summary-end small { white-space: nowrap; }
+.spot-source-chevron-open,
+.spot-source-details[open] .spot-source-chevron-closed { display: none; }
+.spot-source-details[open] .spot-source-chevron-open { display: block; }
+.spot-source-details summary:focus-visible { outline: 3px solid #282991; outline-offset: 2px; border-radius: 5px; }
+.spot-source-content { display: grid; gap: 10px; padding: 8px 2px 4px; color: #41425a; font-size: 12px; line-height: 1.55; }
+.spot-source-checked strong,
+.spot-source-links > strong,
+.spot-source-notes > strong { color: #282991; }
+.spot-source-links ul { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 4px 0 0; padding: 0; list-style: none; }
+.spot-source-links a { display: inline-flex; min-height: 32px; align-items: center; gap: 4px; color: #282991; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 2px; }
+.spot-source-notes p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.spot-source-links a:focus-visible { outline: 2px solid #282991; outline-offset: 2px; border-radius: 3px; }
 .facility-editor { margin-top: 3px; padding: 13px; border: 1px solid #e0e1ed; border-radius: 10px; background: #fafaff; }
 .facility-editor > p { margin: 0; color: #5b5c72; font-size: 11px; font-weight: 400; line-height: 1.5; }
 .facility-editor-group { display: grid; gap: 8px; margin: 3px 0 0; padding: 10px; border: 1px solid #e1e2ed; border-radius: 8px; background: #fff; }
