@@ -6,7 +6,7 @@ import { readSupportPreferences, saveSupportPreferences } from './lib/supportPre
 import { migrateStoredSpotAddresses } from './lib/spotAddressMigration'
 import { migrateStoredSpotPhotos } from './lib/spotPhotoMigration'
 import { getDefaultSpotPhoto, getPhotoAttribution } from './lib/photoAttributions'
-import { calculateItineraries, defaultAirportTimeMinutes, defaultReserveMinutes, defaultTravelPace, registeredLocations, reserveMinuteChoices, reserveMinutesByPace, stayAdjustmentPercentByPace, travelPaceLabels, type ItineraryCalculation, type ItinerarySuggestion, type TransportMode, type TravelPace } from './lib/itinerary'
+import { calculateItinerariesForModes, defaultAirportTimeMinutes, defaultReserveMinutes, defaultTravelPace, registeredLocations, reserveMinuteChoices, reserveMinutesByPace, stayAdjustmentPercentByPace, travelPaceLabels, type ItineraryCalculation, type ItinerarySuggestion, type TransportMode, type TravelPace } from './lib/itinerary'
 import { cityLabel, facilityLabel, facilityStatusLabel, formatMessage, genreLabel, localizeSpot, localizeText, paceLabel, readLanguage, t, transportLabel, type Language } from './lib/i18n'
 import './App.css'
 
@@ -370,7 +370,7 @@ function App() {
   const [originLocationId, setOriginLocationId] = useState('yamaguchi-ube-airport')
   const [city, setCity] = useState<CityId>('yamaguchi')
   const [destinationLocationId, setDestinationLocationId] = useState('shin-yamaguchi-station')
-  const [transportMode, setTransportMode] = useState<TransportMode>('car')
+  const [transportModes, setTransportModes] = useState<TransportMode[]>(['car'])
   const [spotArea, setSpotArea] = useState<CityId | 'all'>('all')
   const [duration, setDuration] = useState(120)
   const [reserveMinutes, setReserveMinutes] = useState(defaultReserveMinutes)
@@ -656,23 +656,44 @@ function App() {
   function changeLanguage(nextLanguage: Language) {
     setLanguage(nextLanguage)
     if (itinerarySearchOpen && itineraryResult) {
-      setItineraryResult(calculateItineraries({
-        spots,
-        originId: originLocationId,
-        destinationId: destinationLocationId,
-        availableMinutes: duration,
-        reserveMinutes,
-        mode: transportMode,
-        pace: travelPace,
-        airportTimes: {
-          arrivalPreparationMinutes: includeArrivalPreparation ? arrivalPreparationMinutes : 0,
-          boardingPreparationMinutes: includeBoardingPreparation ? boardingPreparationMinutes : 0,
-          rentalCarReturnMinutes: includeRentalCarReturn ? rentalCarReturnMinutes : 0,
-        },
-        facilityRequirements,
-        language: nextLanguage,
-      }))
+      setItineraryResult(calculateCurrentItineraries(nextLanguage))
     }
+  }
+
+  function calculateCurrentItineraries(resultLanguage: Language = language) {
+    return calculateItinerariesForModes({
+      spots,
+      originId: originLocationId,
+      destinationId: destinationLocationId,
+      availableMinutes: duration,
+      reserveMinutes,
+      modes: transportModes,
+      pace: travelPace,
+      airportTimes: {
+        arrivalPreparationMinutes: includeArrivalPreparation ? arrivalPreparationMinutes : 0,
+        boardingPreparationMinutes: includeBoardingPreparation ? boardingPreparationMinutes : 0,
+        rentalCarReturnMinutes: includeRentalCarReturn ? rentalCarReturnMinutes : 0,
+      },
+      facilityRequirements,
+      language: resultLanguage,
+    })
+  }
+
+  function toggleTransportMode(mode: TransportMode) {
+    setTransportModes((current) => current.includes(mode)
+      ? current.filter((selectedMode) => selectedMode !== mode)
+      : [...current, mode])
+    setItineraryResult(null)
+  }
+
+  function selectAllTransportModes() {
+    setTransportModes(transportModeOptions.map(({ value }) => value))
+    setItineraryResult(null)
+  }
+
+  function clearTransportModes() {
+    setTransportModes([])
+    setItineraryResult(null)
   }
 
   function saveSpot(spot: Spot): boolean {
@@ -823,9 +844,8 @@ function App() {
                   </label>
                   <label className="home-field home-setting-field" htmlFor="home-reserve"><span><Timer size={18} /> {t(language, 'reserveTime')}</span>
                     <select id="home-reserve" value={reserveMinutes} onChange={(event) => { setReserveMinutes(Number(event.target.value)); setItineraryResult(null) }}>
-                      {reserveMinuteChoices.map((minutes) => <option key={minutes} value={minutes}>{minutes} {t(language, 'minutes')}</option>)}
+                      {reserveMinuteChoices.map((minutes) => <option key={minutes} value={minutes}>{`${minutes}${language === 'en' ? ' ' : ''}${t(language, 'minutes')}${minutes === reserveMinutesByPace[travelPace] ? t(language, 'recommended') : ''}`}</option>)}
                     </select>
-                    <small className="reserve-standard-note">{defaultReserveMinutes} {t(language, 'minutes')} · {t(language, 'standardProvisional')}</small>
                   </label>
                 </div>
                 <details className="support-condition-settings">
@@ -871,24 +891,36 @@ function App() {
                   <p className="home-pace-note">{t(language, 'stayReserveNote')}</p>
                 </div>
                 <div className="home-field transport-field">
-                  <span id="home-transport-label"><Compass size={18} /> {t(language, 'transport')}</span>
+                  <div className="transport-field-heading">
+                    <span id="home-transport-label"><Compass size={18} /> {t(language, 'transport')}</span>
+                    <small className="transport-selection-hint">{t(language, 'transportSelectionHint')}</small>
+                  </div>
                   <div className="transport-options" role="group" aria-labelledby="home-transport-label">
                     {transportModeOptions.map(({ value, Icon }) => (
                       <button
                         key={value}
-                        className={transportMode === value ? 'transport-choice selected' : 'transport-choice'}
+                        className={transportModes.includes(value) ? 'transport-choice selected' : 'transport-choice'}
                         type="button"
-                        aria-pressed={transportMode === value}
-                        onClick={() => { setTransportMode(value as TransportMode); setItineraryResult(null) }}
+                        aria-pressed={transportModes.includes(value)}
+                        onClick={() => toggleTransportMode(value)}
                       >
                         <Icon size={23} aria-hidden="true" />
                         <span>{transportLabel(language, value)}</span>
                       </button>
                     ))}
                   </div>
+                  <div className="transport-selection-footer">
+                    <span className="transport-selection-count" aria-live="polite">{formatMessage(language, 'transportSelectedCount', { n: transportModes.length })}</span>
+                    <div className="transport-selection-actions">
+                      <button type="button" onClick={selectAllTransportModes} disabled={transportModes.length === transportModeOptions.length}>{t(language, 'selectAllTransportModes')}</button>
+                      <span aria-hidden="true">|</span>
+                      <button type="button" onClick={clearTransportModes} disabled={transportModes.length === 0}>{t(language, 'deselectTransportModes')}</button>
+                    </div>
+                  </div>
+                  {transportModes.length === 0 && <p className="transport-required-note" role="status">{t(language, 'transportRequired')}</p>}
                 </div>
                 <p className="home-planner-note">{t(language, 'estimateNote')}</p>
-                <button className="home-search-card" type="button" onClick={() => { setItineraryResult(calculateItineraries({ spots, originId: originLocationId, destinationId: destinationLocationId, availableMinutes: duration, reserveMinutes, mode: transportMode, pace: travelPace, airportTimes: { arrivalPreparationMinutes: includeArrivalPreparation ? arrivalPreparationMinutes : 0, boardingPreparationMinutes: includeBoardingPreparation ? boardingPreparationMinutes : 0, rentalCarReturnMinutes: includeRentalCarReturn ? rentalCarReturnMinutes : 0 }, facilityRequirements, language })); setSearchSubmitted(true); setFocusResultsHeading(true); setItinerarySearchOpen(true) }}>
+                <button className="home-search-card" type="button" disabled={transportModes.length === 0} onClick={() => { setItineraryResult(calculateCurrentItineraries()); setSearchSubmitted(true); setFocusResultsHeading(true); setItinerarySearchOpen(true) }}>
                   <span className="home-search-icon"><Search size={21} /></span>
                   <span><strong>{t(language, 'findRecommendations')}</strong><small>{t(language, 'filterByTime')}</small></span>
                   <ArrowRight size={19} />
@@ -904,7 +936,7 @@ function App() {
               <h1 id="itinerary-results-title" ref={itineraryHeadingRef} tabIndex={-1}>{t(language, 'searchResults')}</h1>
             </div>
             <div className="itinerary-summary">
-              <p className="itinerary-route">{localizeText(language, origin)} → {localizeText(language, registeredLocations.find((location) => location.id === destinationLocationId)?.name ?? t(language, 'routeNotSet'))} ・ {transportLabel(language, transportMode)} ・ {duration} {t(language, 'minutes')}</p>
+              <p className="itinerary-route">{localizeText(language, origin)} → {localizeText(language, registeredLocations.find((location) => location.id === destinationLocationId)?.name ?? t(language, 'routeNotSet'))} ・ {t(language, 'planTransport')}{transportModes.map((mode) => transportLabel(language, mode)).join(' / ')} ・ {duration} {t(language, 'minutes')}</p>
               <p className="itinerary-summary-time">{t(language, 'paceSummary')}{paceLabel(language, travelPace)} <span aria-hidden="true">・</span> {t(language, 'availableTime')} {duration} {t(language, 'minutes')} <span aria-hidden="true">・</span> {t(language, 'reserveTime')} {reserveMinutes} {t(language, 'minutes')}</p>
               {facilityRequirements.length > 0 && <div className="itinerary-facility-summary"><strong>{t(language, 'supportConditions')}</strong><div>{facilityRequirements.map((key) => { const definition = facilityDefinitions.find((item) => item.key === key); return definition ? <span key={key}>{definition.group === 'barrier' ? `${facilityLabel(language, key, definition.label)}${t(language, 'avoid')}` : facilityLabel(language, key, definition.label)}</span> : null })}</div><small>{t(language, 'supportNote')}</small></div>}
               {itineraryResult.airportTimeBreakdown.totalMinutes > 0 && (
@@ -922,9 +954,10 @@ function App() {
               <span aria-label={`${itineraryResult.suggestions.length} ${t(language, 'count')}`}>{itineraryResult.suggestions.length} {t(language, 'count')}</span>
             </div>
             <p className="estimate-disclaimer">{t(language, 'estimateDisclaimer')}</p>
+            {itineraryResult.transportModesWithoutRoutes.length > 0 && <p className="transport-unavailable-note" role="status"><strong>{t(language, 'transportDataUnavailable')}</strong>{itineraryResult.transportModesWithoutRoutes.map((mode) => transportLabel(language, mode)).join(' / ')}</p>}
             {itineraryResult.suggestions.length ? (
               <>
-                {facilityRequirements.length > 0 && <div className="itinerary-filter-diagnostics" aria-label={t(language, 'conditionResultsReasons')}>
+                  {(itineraryResult.routesMissing > 0 || (facilityRequirements.length > 0 && (itineraryResult.routesOverTime > 0 || itineraryResult.facilityMismatch > 0 || itineraryResult.facilityUnconfirmed > 0))) && <div className="itinerary-filter-diagnostics" aria-label={t(language, 'conditionResultsReasons')}>
                   {itineraryResult.routesMissing > 0 && <p><strong>{t(language, 'routeMissing')}:</strong>{itineraryResult.routesMissing}{t(language, 'routeMissingDetail')}</p>}
                   {itineraryResult.routesOverTime > 0 && <p><strong>{t(language, 'overTime')}:</strong>{itineraryResult.routesOverTime}{t(language, 'overTimeDetail')}</p>}
                   {itineraryResult.facilityMismatch > 0 && <p><strong>{t(language, 'facilityMismatch')}:</strong>{itineraryResult.facilityMismatch}{t(language, 'facilityMismatchDetail')}</p>}
@@ -933,7 +966,7 @@ function App() {
                 <div className="spot-grid itinerary-grid">
                   {itineraryResult.suggestions.map((suggestion, index) => (
                     <SpotCard
-                      key={suggestion.spot.id}
+                      key={`${suggestion.spot.id}-${suggestion.transportMode}`}
                       spot={suggestion.spot}
                       index={index}
                       favorite={favorites.includes(suggestion.spot.id)}
@@ -954,7 +987,7 @@ function App() {
                   : t(language, 'noTimeMatch')}</h3>
                 <p>{itineraryResult.routesAvailable === 0
                   ? itineraryResult.routesMissing > 0
-                    ? `“${transportLabel(language, transportMode)}”${t(language, 'noRouteDetail')}`
+                    ? `${t(language, 'transportDataUnavailable')}${itineraryResult.transportModesWithoutRoutes.map((mode) => transportLabel(language, mode)).join(' / ')}. ${t(language, 'noRouteDetail')}`
                     : t(language, 'addSpotsHint')
                   : facilityRequirements.length > 0 && (itineraryResult.facilityMismatch > 0 || itineraryResult.facilityUnconfirmed > 0)
                     ? t(language, 'supportMatchDetail')
@@ -1968,6 +2001,7 @@ function SpotCard({ spot, index, favorite, genre, itinerary, language, isFavorit
           )}
           {itinerary && (
             <div className="itinerary-details">
+              <div className="itinerary-transport-used"><span>{t(language, 'planTransport')}</span><strong>{transportLabel(language, itinerary.transportMode)}</strong></div>
               <div><span>{language === 'en' ? 'From start' : '出発地から'}</span><strong>{itinerary.outboundMinutes} {t(language, 'minutes')}</strong></div>
               <div><span>{language === 'en' ? `Stay (${paceLabel(language, itinerary.pace)})` : `滞在（${paceLabel(language, itinerary.pace)}）`}</span><strong>{itinerary.stayMinutes} {t(language, 'minutes')}</strong></div>
               <div><span>{language === 'en' ? 'To destination' : '目的地まで'}</span><strong>{itinerary.returnMinutes} {t(language, 'minutes')}</strong></div>

@@ -2998,8 +2998,8 @@ html { scroll-padding-top: calc(56px + env(safe-area-inset-top, 0px) + 10px); }
 .home-setting-field {
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  gap: 5px;
-  padding: 11px 12px;
+  gap: 6px;
+  padding: 8px 12px;
   border: 1px solid #e0e1ed;
   border-radius: 12px;
   background: #fff;
@@ -3126,14 +3126,6 @@ html { scroll-padding-top: calc(56px + env(safe-area-inset-top, 0px) + 10px); }
   border: 2px solid #282991;
   background: #282991;
   color: #fff;
-}
-.transport-choice.selected::after {
-  position: absolute;
-  top: 5px;
-  right: 7px;
-  content: "✓";
-  color: currentColor;
-  font: 700 13px/1 var(--sans);
 }
 .transport-choice:focus-visible { outline: 3px solid #282991; outline-offset: 2px; }
 .home-planner-note { margin: 0; padding: 0 2px; color: #56576d; font-size: 12px; line-height: 1.55; }
@@ -3751,7 +3743,6 @@ html { scroll-padding-top: calc(56px + env(safe-area-inset-top, 0px) + 10px); }
   border: 1px solid #d6d7eb;
   background-color: #fff;
 }
-.reserve-standard-note { color: #53547a; font-size: 11px; font-weight: 500; line-height: 1.35; }
 
 .filter-panel.spot-discovery-panel {
   width: 100%;
@@ -3868,6 +3859,22 @@ html { scroll-padding-top: calc(56px + env(safe-area-inset-top, 0px) + 10px); }
 .travel-pace-choice.selected { border: 2px solid #282991; background: #282991; color: #fff; font-weight: 700; }
 .transport-choice { border-width: 2px; border-color: #d9daea; background: #fff; font-size: 14px; font-weight: 600; }
 .transport-choice.selected { border: 2px solid #282991; background: #282991; color: #fff; font-weight: 700; }
+.transport-field-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.transport-field-heading > span:first-child { display: inline-flex; align-items: center; gap: 6px; color: #282991; font-size: 14px; font-weight: 700; }
+.transport-selection-hint { color: #4c4d68; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.transport-selection-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.transport-selection-count { flex: 0 0 auto; color: #36374e; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.transport-selection-actions { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 5px; color: #77788a; }
+.transport-selection-actions button { min-width: 44px; min-height: 44px; padding: 6px 5px; border: 0; border-radius: 0; background: transparent; color: #282991; font: 600 13px/1.2 var(--sans); white-space: nowrap; cursor: pointer; }
+.transport-selection-actions button:last-child { color: #66677a; }
+.transport-selection-actions button:disabled { color: #9293a1; cursor: default; }
+.transport-selection-actions button:focus-visible { outline: 3px solid #282991; outline-offset: 2px; }
+.transport-required-note { margin: 0; color: #282991; font-size: 13px; font-weight: 600; }
+.transport-unavailable-note { margin: 0 0 10px; padding: 10px 12px; border: 1px solid #dedff0; border-radius: 10px; background: #f5f5fa; color: #383952; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.itinerary-transport-used { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 5px; color: #282991; }
+.itinerary-transport-used strong { font-weight: 700; }
+.home-search-card:disabled { background: #777895; color: #fff; cursor: not-allowed; opacity: 0.8; }
+.home-search-card:disabled strong { color: #fff; }
 
 @media (max-width: 700px) {
   .main-layout.app-main.home-main,
@@ -3898,10 +3905,15 @@ html { scroll-padding-top: calc(56px + env(safe-area-inset-top, 0px) + 10px); }
   .home-settings-row { gap: 8px; }
   .home-setting-field { padding: 9px; }
   .home-setting-field select { padding-inline: 7px; font-size: 14px; }
-  .reserve-standard-note { font-size: 10px; }
   .genre-choice { min-height: 44px; padding-inline: 9px; font-size: 12px; }
   .travel-pace-choice { font-size: 13px; }
   .transport-choice { font-size: 12px; }
+  .transport-field-heading { align-items: center; }
+  .transport-selection-hint { font-size: 12px; }
+  .transport-selection-footer { gap: 4px; }
+  .transport-selection-count { font-size: 12px; }
+  .transport-selection-actions { gap: 2px; }
+  .transport-selection-actions button { padding-inline: 4px; font-size: 12px; }
 }
 
 @media (max-width: 380px) {
@@ -3914,7 +3926,6 @@ html { scroll-padding-top: calc(56px + env(safe-area-inset-top, 0px) + 10px); }
   .favorites-heading-heart { width: 17px; height: 17px; }
   .spot-list-heading h2 { font-size: 18px; }
   .home-setting-field { padding: 8px; }
-  .reserve-standard-note { overflow-wrap: anywhere; }
 }
 
 /* Favorite display settings popover: compact, clear two-mode layout. */

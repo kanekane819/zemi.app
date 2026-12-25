@@ -85,6 +85,7 @@ export type LegEstimate = {
 
 export type ItinerarySuggestion = {
   spot: Spot
+  transportMode: TransportMode
   pace: TravelPace
   recommendedStayMinutes: number
   outboundMinutes: number
@@ -105,6 +106,7 @@ export type ItineraryCalculation = {
   routesOverTime: number
   facilityMismatch: number
   facilityUnconfirmed: number
+  transportModesWithoutRoutes: TransportMode[]
   airportTimeBreakdown: AirportTimeBreakdown
 }
 
@@ -235,6 +237,7 @@ export function calculateItineraries({
 
     suggestions.push({
       spot,
+      transportMode: mode,
       pace,
       recommendedStayMinutes: spot.stayMinutes,
       outboundMinutes: outbound.minutes,
@@ -250,5 +253,40 @@ export function calculateItineraries({
   }
 
   suggestions.sort((first, second) => Number(second.spot.localPick) - Number(first.spot.localPick) || first.totalMinutes - second.totalMinutes)
-  return { suggestions, routesAvailable, routesMissing, routesOverTime, facilityMismatch, facilityUnconfirmed, airportTimeBreakdown }
+  return {
+    suggestions,
+    routesAvailable,
+    routesMissing,
+    routesOverTime,
+    facilityMismatch,
+    facilityUnconfirmed,
+    transportModesWithoutRoutes: routesAvailable === 0 && routesMissing > 0 ? [mode] : [],
+    airportTimeBreakdown,
+  }
+}
+
+export function calculateItinerariesForModes({ modes, ...settings }: Omit<Parameters<typeof calculateItineraries>[0], 'mode'> & { modes: TransportMode[] }): ItineraryCalculation {
+  const selectedModes = [...new Set(modes)]
+  const calculations = selectedModes.map((mode) => calculateItineraries({ ...settings, mode }))
+  const suggestions = calculations.flatMap((calculation) => calculation.suggestions)
+  const fastestPlanBySpot = new Map<string, number>()
+  for (const suggestion of suggestions) {
+    const fastestPlan = fastestPlanBySpot.get(suggestion.spot.id)
+    if (fastestPlan === undefined || suggestion.totalMinutes < fastestPlan) fastestPlanBySpot.set(suggestion.spot.id, suggestion.totalMinutes)
+  }
+  suggestions.sort((first, second) => Number(second.spot.localPick) - Number(first.spot.localPick)
+    || (fastestPlanBySpot.get(first.spot.id) ?? Infinity) - (fastestPlanBySpot.get(second.spot.id) ?? Infinity)
+    || first.spot.id.localeCompare(second.spot.id)
+    || first.totalMinutes - second.totalMinutes)
+
+  return {
+    suggestions,
+    routesAvailable: calculations.reduce((total, calculation) => total + calculation.routesAvailable, 0),
+    routesMissing: calculations.reduce((total, calculation) => total + calculation.routesMissing, 0),
+    routesOverTime: calculations.reduce((total, calculation) => total + calculation.routesOverTime, 0),
+    facilityMismatch: calculations.reduce((total, calculation) => total + calculation.facilityMismatch, 0),
+    facilityUnconfirmed: calculations.reduce((total, calculation) => total + calculation.facilityUnconfirmed, 0),
+    transportModesWithoutRoutes: calculations.flatMap((calculation) => calculation.transportModesWithoutRoutes),
+    airportTimeBreakdown: resolveAirportTimeBreakdown(settings.originId, settings.destinationId, settings.airportTimes),
+  }
 }
