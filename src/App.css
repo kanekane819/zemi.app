@@ -2439,6 +2439,40 @@ html[lang="en"] .itinerary-screen { min-width: 0; }
   html[lang="en"] .facility-positive-item { min-height: 40px; font-size: 12px; }
 }
 
+.travel-support-settings { overflow: hidden; scroll-margin-top: calc(56px + env(safe-area-inset-top, 0px) + 12px); border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.travel-support-settings-toggle { appearance: none; display: flex; width: 100%; min-height: 64px; align-items: center; gap: 12px; padding: 12px 16px; border: 0; background: #fff; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.travel-support-settings-toggle:hover { background: #f8f8fc; }
+.travel-support-settings-toggle:focus-visible { outline: 3px solid #9494f6; outline-offset: -3px; }
+.travel-support-settings-toggle-content { display: grid; flex: 1; gap: 7px; min-width: 0; }
+.travel-support-settings-toggle-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.travel-support-settings-heading { display: grid; flex: 1; gap: 4px; min-width: 0; }
+.travel-support-settings-heading strong { color: var(--ink); font-size: 16px; }
+.travel-support-settings-heading small { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.travel-support-settings-summary { flex: 0 0 auto; color: #55566d; font-size: 12px; font-weight: 600; }
+.travel-support-settings-toggle > svg { flex: 0 0 auto; color: #282991; }
+.travel-support-saved-tags { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.travel-support-saved-tag { display: inline-flex; min-height: 25px; align-items: center; padding: 3px 8px; border: 1px solid #d9daef; border-radius: 999px; background: #f5f5fb; color: #282991; font-size: 11px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.travel-support-collapsed-message { color: #282991; font-size: 12px; font-weight: 600; line-height: 1.4; }
+.travel-support-settings-panel { display: grid; gap: 10px; padding: 0 16px 16px; }
+.support-preference-group { min-width: 0; margin: 0; padding: 8px; border: 1px solid #e6e7f0; border-radius: 9px; }
+.support-preference-group legend { padding: 0 5px; color: #282991; font-size: 13px; font-weight: 700; }
+.support-preference-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #55566d; font-size: 12px; }
+.support-preference-actions > div { display: flex; align-items: center; gap: 7px; }
+.support-preference-save, .support-preference-remove { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 7px; padding: 8px 12px; border: 1px solid #282991; border-radius: 8px; background: #282991; color: #fff; font: 600 13px var(--sans); cursor: pointer; }
+.support-preference-save:focus-visible, .support-preference-remove:focus-visible { outline: 3px solid #9494f6; outline-offset: 2px; }
+.support-preference-remove { width: 100%; border-color: #d8d9e8; background: #fff; color: #282991; }
+.support-preference-remove:hover { background: #f5f5f8; }
+@media (max-width: 420px) {
+  .travel-support-settings-toggle { min-height: 64px; gap: 8px; padding-inline: 12px; }
+  .travel-support-settings-heading strong { font-size: 15px; }
+  .travel-support-settings-summary { flex: 0 1 auto; font-size: 11px; text-align: right; }
+  .travel-support-saved-tag { padding-inline: 7px; font-size: 11px; }
+  .travel-support-settings-panel { padding: 0 12px 12px; }
+  .support-preference-actions { align-items: flex-start; flex-direction: column; }
+  .support-preference-actions > div { width: 100%; }
+  .support-preference-actions .support-condition-clear, .support-preference-save { flex: 1; }
+}
+
 @media (min-width: 701px) {
   .home-planner { grid-template-columns: minmax(240px, .9fr) minmax(0, 1fr); }
   .home-photo,

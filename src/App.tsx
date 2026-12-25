@@ -1,7 +1,8 @@
-import { type ChangeEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react'
+import { type ChangeEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDownUp, ArrowLeft, ArrowRight, ArrowUp, Baby, Bike, BusFront, CarFront, CarTaxiFront, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, CircleHelp, Compass, Coffee, ExternalLink, Footprints, Globe, Heart, House, ImagePlus, Landmark, Leaf, ListPlus, MapPin, ParkingCircle, Pencil, Plus, Save, Search, Sparkles, Timer, TrainFront, Trash2, TriangleAlert, UserRound, UtensilsCrossed, Waves, X, Zap } from 'lucide-react'
 import { createBackup, parseBackupJson, restoreBackup, type BackupPreview, type CityId, type Genre, type Spot, type VisitRecord } from './lib/backup'
 import { emptyFacilityInfo, facilityDefinitions, facilityStatusLabels, normalizeFacilityInfo, type FacilityEntry, type FacilityInfo, type FacilityKey, type FacilityStatus } from './lib/facilities'
+import { readSupportPreferences, saveSupportPreferences } from './lib/supportPreferences'
 import { migrateStoredSpotAddresses } from './lib/spotAddressMigration'
 import { calculateItineraries, defaultAirportTimeMinutes, defaultReserveMinutes, defaultTravelPace, registeredLocations, reserveMinuteChoices, reserveMinutesByPace, stayAdjustmentPercentByPace, travelPaceLabels, type ItineraryCalculation, type ItinerarySuggestion, type TransportMode, type TravelPace } from './lib/itinerary'
 import { cityLabel, facilityLabel, facilityStatusLabel, formatMessage, genreLabel, localizeSpot, localizeText, paceLabel, readLanguage, t, transportLabel, type Language } from './lib/i18n'
@@ -283,6 +284,7 @@ async function compressSpotPhoto(file: File): Promise<string> {
 
 function App() {
   const [language, setLanguage] = useState<Language>(() => readLanguage(window.localStorage.getItem(languageStorageKey)))
+  const [savedSupportPreferences, setSavedSupportPreferences] = useState<FacilityKey[]>(() => readSupportPreferences(window.localStorage))
   const [origin, setOrigin] = useState('山口宇部空港')
   const [originLocationId, setOriginLocationId] = useState('yamaguchi-ube-airport')
   const [city, setCity] = useState<CityId>('yamaguchi')
@@ -292,7 +294,7 @@ function App() {
   const [duration, setDuration] = useState(120)
   const [reserveMinutes, setReserveMinutes] = useState(defaultReserveMinutes)
   const [travelPace, setTravelPace] = useState<TravelPace>(defaultTravelPace)
-  const [facilityRequirements, setFacilityRequirements] = useState<FacilityKey[]>([])
+  const [facilityRequirements, setFacilityRequirements] = useState<FacilityKey[]>(() => readSupportPreferences(window.localStorage))
   const [includeArrivalPreparation, setIncludeArrivalPreparation] = useState(false)
   const [arrivalPreparationMinutes, setArrivalPreparationMinutes] = useState<number>(defaultAirportTimeMinutes.arrivalPreparation)
   const [includeBoardingPreparation, setIncludeBoardingPreparation] = useState(false)
@@ -859,6 +861,17 @@ function App() {
               spots={spots}
               visitRecords={visitRecords}
               language={language}
+              savedSupportPreferences={savedSupportPreferences}
+              onSaveSupportPreferences={(preferences) => {
+                try {
+                  const saved = saveSupportPreferences(window.localStorage, preferences)
+                  setSavedSupportPreferences(saved)
+                  setFacilityRequirements(saved)
+                  return true
+                } catch {
+                  return false
+                }
+              }}
               onLanguageChange={changeLanguage}
               onOpenSpot={(spotId) => { setView('spots'); setSearchSubmitted(true); openSpot(spotId) }}
               onRemoveVisit={toggleVisitRecord}
@@ -1026,7 +1039,86 @@ function App() {
   )
 }
 
-function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFavorites, onOpenSpotManager, spots, visitRecords, onOpenSpot, onRemoveVisit, language }: { origin: string; cityName: string; duration: number; genre: Genre | '指定なし'; favoriteCount: number; onOpenFavorites: () => void; onOpenSpotManager: () => void; spots: Spot[]; visitRecords: VisitRecord[]; onOpenSpot: (spotId: string) => void; onRemoveVisit: (spotId: string) => void; language: Language; onLanguageChange: (language: Language) => void }) {
+function SupportPreferencesSettings({ language, savedPreferences, onSave }: { language: Language; savedPreferences: FacilityKey[]; onSave: (preferences: FacilityKey[]) => boolean }) {
+  const [draft, setDraft] = useState<FacilityKey[]>(savedPreferences)
+  const [messageKey, setMessageKey] = useState<'supportSettingsSaved' | 'supportSettingsCleared' | 'supportPreferencesStorageError' | ''>('')
+  const [expanded, setExpanded] = useState(false)
+  const [scrollAfterSave, setScrollAfterSave] = useState(false)
+  const sectionRef = useRef<HTMLElement | null>(null)
+  const selected = (key: FacilityKey) => draft.includes(key)
+  const toggle = (key: FacilityKey) => {
+    setMessageKey('')
+    setDraft((current) => current.includes(key) ? current.filter((item) => item !== key) : [...current, key])
+  }
+  const save = (next: FacilityKey[]) => {
+    if (onSave(next)) {
+      setDraft(next)
+      setMessageKey(next.length ? 'supportSettingsSaved' : 'supportSettingsCleared')
+      setExpanded(false)
+      setScrollAfterSave(true)
+    } else {
+      setMessageKey('supportPreferencesStorageError')
+    }
+  }
+
+  useLayoutEffect(() => {
+    if (!scrollAfterSave || expanded) return
+    const frame = window.requestAnimationFrame(() => {
+      sectionRef.current?.scrollIntoView({
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+        block: 'start',
+      })
+      setScrollAfterSave(false)
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [expanded, scrollAfterSave])
+
+  return (
+    <section className="travel-support-settings" ref={sectionRef}>
+      <button className="travel-support-settings-toggle" type="button" aria-expanded={expanded} aria-controls="travel-support-settings-panel" onClick={() => setExpanded((current) => !current)}>
+        <span className="travel-support-settings-toggle-content">
+          <span className="travel-support-settings-toggle-top">
+            <span className="travel-support-settings-heading"><strong>{t(language, 'supportSettingsTitle')}</strong><small>{t(language, 'supportSettingsHint')}</small></span>
+            <span className="travel-support-settings-summary">{savedPreferences.length ? formatMessage(language, 'supportItemsSaved', { n: savedPreferences.length }) : t(language, 'supportNotSet')}</span>
+          </span>
+          {savedPreferences.length > 0 && <span className="travel-support-saved-tags" aria-label={t(language, 'supportSavedConditions')}>
+            {savedPreferences.map((key) => {
+              const definition = facilityDefinitions.find((item) => item.key === key)
+              return definition ? <span className="travel-support-saved-tag" key={key}>{facilityLabel(language, key, definition.label)}{definition.group === 'barrier' ? t(language, 'avoid') : ''}</span> : null
+            })}
+          </span>}
+          {!expanded && messageKey && <span className="travel-support-collapsed-message" role="status">{t(language, messageKey)}</span>}
+        </span>
+        {expanded ? <ChevronUp size={19} aria-hidden="true" /> : <ChevronDown size={19} aria-hidden="true" />}
+      </button>
+      {expanded && <div className="travel-support-settings-panel" id="travel-support-settings-panel">
+        {(['support', 'barrier'] as const).map((group) => (
+          <fieldset className="facility-editor-group support-preference-group" key={group}>
+            <legend>{group === 'support' ? t(language, 'requiredFacilities') : t(language, 'avoidBarriers')}</legend>
+            <div className="support-condition-options">
+              {facilityDefinitions.filter((definition) => definition.group === group).map(({ key, label }) => (
+                <button key={key} type="button" className={`support-condition-choice${selected(key) ? ' selected' : ''}`} aria-pressed={selected(key)} onClick={() => toggle(key)}>
+                  <span className="support-condition-check" aria-hidden="true">{selected(key) && <Check size={14} />}</span>
+                  <span>{facilityLabel(language, key, label)}{group === 'barrier' ? t(language, 'avoid') : ''}</span>
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        ))}
+        <div className="support-preference-actions">
+          <span aria-live="polite">{messageKey ? t(language, messageKey) : `${t(language, 'selectedCount')}${draft.length}`}</span>
+          <div>
+            <button className="support-condition-clear" type="button" disabled={draft.length === 0} onClick={() => { setDraft([]); setMessageKey('') }}>{t(language, 'clearAll')}</button>
+            <button className="support-preference-save" type="button" onClick={() => save(draft)}><Save size={16} aria-hidden="true" />{t(language, 'saveSupportSettings')}</button>
+          </div>
+        </div>
+        {savedPreferences.length > 0 && <button className="support-preference-remove" type="button" onClick={() => { setDraft([]); save([]) }}>{t(language, 'removeSupportSettings')}</button>}
+      </div>}
+    </section>
+  )
+}
+
+function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFavorites, onOpenSpotManager, spots, visitRecords, onOpenSpot, onRemoveVisit, language, savedSupportPreferences, onSaveSupportPreferences }: { origin: string; cityName: string; duration: number; genre: Genre | '指定なし'; favoriteCount: number; onOpenFavorites: () => void; onOpenSpotManager: () => void; spots: Spot[]; visitRecords: VisitRecord[]; onOpenSpot: (spotId: string) => void; onRemoveVisit: (spotId: string) => void; language: Language; savedSupportPreferences: FacilityKey[]; onSaveSupportPreferences: (preferences: FacilityKey[]) => boolean; onLanguageChange: (language: Language) => void }) {
   const durationLabel = duration < 60 ? language === 'en' ? `${duration} min` : `${duration}分ほど` : language === 'en' ? `${duration / 60} ${duration === 60 ? 'hour' : 'hours'}` : `${duration / 60}時間ほど`
 
   return (
@@ -1056,6 +1148,8 @@ function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFa
         <span className="my-page-favorite-count">{spots.length}</span>
         <ArrowRight size={17} />
       </button>
+
+      <SupportPreferencesSettings language={language} savedPreferences={savedSupportPreferences} onSave={onSaveSupportPreferences} />
 
       <section className="travel-records">
         <div className="settings-heading">
