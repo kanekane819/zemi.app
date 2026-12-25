@@ -2619,6 +2619,9 @@ select:focus-visible {
 .itinerary-empty { padding: 16px; border-radius: 10px; background: #f5f5f8; }
 .itinerary-empty h3 { margin: 0 0 6px; color: var(--accent-blue-dark); font-size: 17px; }
 .itinerary-empty p { margin: 0; color: #4f5066; line-height: 1.55; }
+.itinerary-filter-diagnostics { display: grid; gap: 5px; margin-top: 9px; }
+.itinerary-filter-diagnostics p { margin: 0; padding-top: 6px; border-top: 1px solid #e1e2ea; color: #4f5066; font-size: 12px; line-height: 1.5; }
+.itinerary-filter-diagnostics strong { color: #282991; }
 
 @media (max-width: 700px) {
   .home-results-panel { padding: 14px; }
@@ -2889,6 +2892,29 @@ select:focus-visible {
 .travel-pace-choice.selected { border-color: #282991; background: #282991; color: #fff; }
 .travel-pace-choice:focus-visible { outline: 3px solid #9494f6; outline-offset: 2px; }
 .home-pace-note { margin: -2px 0 0; color: #626379; font-size: 11px; line-height: 1.4; }
+.support-condition-settings { overflow: hidden; border: 1px solid #dedfeb; border-radius: 11px; background: #fff; }
+.support-condition-settings summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 8px 12px; color: #282991; font-size: 14px; font-weight: 700; cursor: pointer; list-style: none; }
+.support-condition-settings summary::-webkit-details-marker { display: none; }
+.support-condition-settings summary:focus-visible { outline: 3px solid #9494f6; outline-offset: -3px; }
+.support-condition-summary-end { display: flex; align-items: center; gap: 6px; color: #606176; font-size: 12px; font-weight: 500; }
+.support-condition-settings[open] summary { border-bottom: 1px solid #e7e8f0; }
+.support-condition-chevron-open,
+.support-condition-settings[open] .support-condition-chevron-closed { display: none; }
+.support-condition-settings[open] .support-condition-chevron-open { display: block; color: #282991; }
+.support-condition-note { margin: 8px 12px; color: #58596f; font-size: 12px; line-height: 1.55; }
+.support-condition-group { margin: 8px 10px; padding: 8px; border: 1px solid #e6e7f0; border-radius: 9px; }
+.support-condition-group legend { padding: 0 5px; color: #282991; font-size: 13px; font-weight: 700; }
+.support-condition-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.support-condition-choice { appearance: none; -webkit-appearance: none; display: flex; align-items: center; gap: 7px; min-width: 0; min-height: 44px; padding: 7px 8px; border: 1px solid #e2e3ec; border-radius: 8px; background: #f7f7fa; color: #34354e; font: 600 12px/1.3 var(--sans); text-align: left; cursor: pointer; }
+.support-condition-choice:hover { border-color: #9494f6; }
+.support-condition-choice.selected { border-color: #282991; background: #282991; color: #fff; }
+.support-condition-choice:focus-visible { outline: 3px solid #9494f6; outline-offset: 2px; }
+.support-condition-check { display: grid; flex: 0 0 20px; width: 20px; height: 20px; place-items: center; border: 1px solid currentColor; border-radius: 5px; }
+.support-condition-choice:not(.selected) .support-condition-check svg { visibility: hidden; }
+.support-condition-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; margin: 0 12px; color: #55566d; font-size: 12px; }
+.support-condition-clear { min-height: 40px; padding: 7px 10px; border: 1px solid #d8d9e8; border-radius: 7px; background: #fff; color: #282991; font: 600 12px var(--sans); cursor: pointer; }
+.support-condition-clear:disabled { color: #9091a2; cursor: default; }
+.support-condition-clear:focus-visible { outline: 3px solid #9494f6; outline-offset: 2px; }
 .airport-time-section { display: grid; gap: 5px; }
 .airport-time-settings { overflow: hidden; border: 1px solid #e0e1ed; border-radius: 11px; background: #fff; }
 .airport-time-settings summary {
@@ -3011,6 +3037,11 @@ select:focus-visible {
 }
 .itinerary-summary .itinerary-route { grid-column: 1; margin: 0; }
 .itinerary-summary-time { grid-column: 1; margin: 0; color: #56576d; font-size: 13px; }
+.itinerary-facility-summary { display: grid; grid-column: 1; gap: 5px; color: #34354e; font-size: 12px; }
+.itinerary-facility-summary strong { color: #282991; }
+.itinerary-facility-summary > div { display: flex; flex-wrap: wrap; gap: 5px; }
+.itinerary-facility-summary > div span { padding: 4px 7px; border: 1px solid #dfe0ed; border-radius: 999px; background: #fff; }
+.itinerary-facility-summary small { color: #636479; font-size: 11px; line-height: 1.45; }
 .itinerary-change-button {
   grid-column: 2;
   grid-row: 1 / span 2;

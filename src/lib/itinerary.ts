@@ -1,4 +1,5 @@
 import type { CityId, Spot } from './backup'
+import { evaluateFacilityRequirements, facilityDefinitions, type FacilityKey } from './facilities'
 
 export type TransportMode = 'car' | 'bus' | 'train' | 'taxi' | 'walk' | 'bicycle'
 export type TravelPace = 'standard' | 'relaxed' | 'brisk'
@@ -101,6 +102,8 @@ export type ItineraryCalculation = {
   routesAvailable: number
   routesMissing: number
   routesOverTime: number
+  facilityMismatch: number
+  facilityUnconfirmed: number
   airportTimeBreakdown: AirportTimeBreakdown
 }
 
@@ -170,6 +173,7 @@ export function calculateItineraries({
   mode,
   pace = defaultTravelPace,
   airportTimes = {},
+  facilityRequirements = [],
 }: {
   spots: Spot[]
   originId: string
@@ -179,11 +183,15 @@ export function calculateItineraries({
   mode: TransportMode
   pace?: TravelPace
   airportTimes?: AirportTimeSettings
+  facilityRequirements?: FacilityKey[]
 }): ItineraryCalculation {
   const suggestions: ItinerarySuggestion[] = []
   let routesAvailable = 0
   let routesMissing = 0
   let routesOverTime = 0
+  let facilityMismatch = 0
+  let facilityUnconfirmed = 0
+  const activeFacilityRequirements = [...new Set(facilityRequirements)]
   const airportTimeBreakdown = resolveAirportTimeBreakdown(originId, destinationId, airportTimes)
 
   for (const spot of spots) {
@@ -203,9 +211,22 @@ export function calculateItineraries({
       continue
     }
 
-    const reason = spot.localPick
+    const facilityMatch = evaluateFacilityRequirements(spot.facilityInfo, activeFacilityRequirements)
+    if (facilityMatch === 'mismatch') {
+      facilityMismatch += 1
+      continue
+    }
+    if (facilityMatch === 'unconfirmed') {
+      facilityUnconfirmed += 1
+      continue
+    }
+
+    const baseReason = spot.localPick
       ? `地域おすすめのスポットで、合計${totalMinutes}分の目安です。`
       : `合計${totalMinutes}分の目安で、使える時間内に収まります。`
+    const facilityReason = activeFacilityRequirements.length > 0
+      ? `選択したサポート条件（${activeFacilityRequirements.map((key) => facilityDefinitions.find((item) => item.key === key)?.label ?? key).join('・')}）に適合する情報があります。`
+      : ''
 
     suggestions.push({
       spot,
@@ -218,11 +239,11 @@ export function calculateItineraries({
       airportTimeBreakdown,
       totalMinutes,
       remainingMinutes,
-      reason,
+      reason: [baseReason, facilityReason].filter(Boolean).join(' '),
       estimateBasis: 'demo-placeholder',
     })
   }
 
   suggestions.sort((first, second) => Number(second.spot.localPick) - Number(first.spot.localPick) || first.totalMinutes - second.totalMinutes)
-  return { suggestions, routesAvailable, routesMissing, routesOverTime, airportTimeBreakdown }
+  return { suggestions, routesAvailable, routesMissing, routesOverTime, facilityMismatch, facilityUnconfirmed, airportTimeBreakdown }
 }

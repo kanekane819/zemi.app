@@ -232,6 +232,7 @@ function App() {
   const [duration, setDuration] = useState(120)
   const [reserveMinutes, setReserveMinutes] = useState(defaultReserveMinutes)
   const [travelPace, setTravelPace] = useState<TravelPace>(defaultTravelPace)
+  const [facilityRequirements, setFacilityRequirements] = useState<FacilityKey[]>([])
   const [includeArrivalPreparation, setIncludeArrivalPreparation] = useState(false)
   const [arrivalPreparationMinutes, setArrivalPreparationMinutes] = useState<number>(defaultAirportTimeMinutes.arrivalPreparation)
   const [includeBoardingPreparation, setIncludeBoardingPreparation] = useState(false)
@@ -354,6 +355,12 @@ function App() {
     ? selectedSpot.pairIds.map((id) => spots.find((spot) => spot.id === id)).filter((spot): spot is Spot => Boolean(spot))
     : []
   const displayedRelatedSpots = showMorePairs ? relatedSpots : relatedSpots.slice(0, 3)
+  const selectedFacilityCount = facilityRequirements.length
+
+  function toggleFacilityRequirement(key: FacilityKey) {
+    setFacilityRequirements((current) => current.includes(key) ? current.filter((item) => item !== key) : [...current, key])
+    setItineraryResult(null)
+  }
 
   function toggleFavorite(spotId: string) {
     setFavorites((current) => current.includes(spotId)
@@ -531,6 +538,26 @@ function App() {
                     </select>
                   </label>
                 </div>
+                <details className="support-condition-settings">
+                  <summary>
+                    <span>旅のサポート条件</span>
+                    <span className="support-condition-summary-end">{selectedFacilityCount > 0 ? `${selectedFacilityCount}件選択中` : '任意'}<ChevronDown className="support-condition-chevron-closed" size={18} aria-hidden="true" /><ChevronUp className="support-condition-chevron-open" size={18} aria-hidden="true" /></span>
+                  </summary>
+                  <p className="support-condition-note">選んだ条件はすべて満たす必要があります。未確認の情報は条件に適合しません。設備情報は実際の利用可否を保証するものではありません。</p>
+                  {(['support', 'barrier'] as const).map((group) => (
+                    <fieldset className="support-condition-group" key={group}>
+                      <legend>{group === 'support' ? '必要な設備' : '避けたい障壁'}</legend>
+                      <div className="support-condition-options">
+                        {facilityDefinitions.filter((item) => item.group === group).map(({ key, label }) => {
+                          const selected = facilityRequirements.includes(key)
+                          const optionLabel = group === 'barrier' ? `${label}を避ける` : label
+                          return <button className={selected ? 'support-condition-choice selected' : 'support-condition-choice'} key={key} type="button" aria-pressed={selected} onClick={() => toggleFacilityRequirement(key)}><span className="support-condition-check"><Check size={14} aria-hidden="true" /></span>{optionLabel}</button>
+                        })}
+                      </div>
+                    </fieldset>
+                  ))}
+                  <div className="support-condition-footer"><span>選択中：{selectedFacilityCount}件</span><button type="button" className="support-condition-clear" disabled={selectedFacilityCount === 0} onClick={() => { setFacilityRequirements([]); setItineraryResult(null) }}>すべて解除</button></div>
+                </details>
                 <div className="home-pace-field">
                   <div className="home-pace-heading"><span><Compass size={17} aria-hidden="true" /> 旅行ペース</span><small>試作版・暫定設定</small></div>
                   <div className="travel-pace-options" role="group" aria-label="旅行ペース">
@@ -569,7 +596,7 @@ function App() {
                   </div>
                 </div>
                 <p className="home-planner-note">移動時間と空港関連時間は試作用の仮値です。実際の手続き時間を確認してください。搭乗に間に合うことは保証しません。</p>
-                <button className="home-search-card" type="button" onClick={() => { setItineraryResult(calculateItineraries({ spots, originId: originLocationId, destinationId: destinationLocationId, availableMinutes: duration, reserveMinutes, mode: transportMode, pace: travelPace, airportTimes: { arrivalPreparationMinutes: includeArrivalPreparation ? arrivalPreparationMinutes : 0, boardingPreparationMinutes: includeBoardingPreparation ? boardingPreparationMinutes : 0, rentalCarReturnMinutes: includeRentalCarReturn ? rentalCarReturnMinutes : 0 } })); setSearchSubmitted(true); setFocusResultsHeading(true); setItinerarySearchOpen(true) }}>
+                <button className="home-search-card" type="button" onClick={() => { setItineraryResult(calculateItineraries({ spots, originId: originLocationId, destinationId: destinationLocationId, availableMinutes: duration, reserveMinutes, mode: transportMode, pace: travelPace, airportTimes: { arrivalPreparationMinutes: includeArrivalPreparation ? arrivalPreparationMinutes : 0, boardingPreparationMinutes: includeBoardingPreparation ? boardingPreparationMinutes : 0, rentalCarReturnMinutes: includeRentalCarReturn ? rentalCarReturnMinutes : 0 }, facilityRequirements })); setSearchSubmitted(true); setFocusResultsHeading(true); setItinerarySearchOpen(true) }}>
                   <span className="home-search-icon"><Search size={21} /></span>
                   <span><strong>おすすめスポットを探す</strong><small>移動・滞在・予備時間で絞り込みます</small></span>
                   <ArrowRight size={19} />
@@ -587,6 +614,7 @@ function App() {
             <div className="itinerary-summary">
               <p className="itinerary-route">{origin} → {registeredLocations.find((location) => location.id === destinationLocationId)?.name ?? '最終目的地'} ・ {transportModeOptions.find((option) => option.value === transportMode)?.label} ・ {duration}分</p>
               <p className="itinerary-summary-time">旅行ペース：{travelPaceLabels[travelPace]} <span aria-hidden="true">・</span> 使える時間 {duration}分 <span aria-hidden="true">・</span> 予備時間 {reserveMinutes}分</p>
+              {facilityRequirements.length > 0 && <div className="itinerary-facility-summary"><strong>旅のサポート条件</strong><div>{facilityRequirements.map((key) => { const definition = facilityDefinitions.find((item) => item.key === key); return definition ? <span key={key}>{definition.group === 'barrier' ? `${definition.label}を避ける` : definition.label}</span> : null })}</div><small>選択条件はすべて必須です。設備情報は実際の利用可否を保証するものではありません。</small></div>}
               {itineraryResult.airportTimeBreakdown.totalMinutes > 0 && (
                 <div className="airport-result-breakdown" aria-label={`空港関連時間の合計${itineraryResult.airportTimeBreakdown.totalMinutes}分`}>
                   {itineraryResult.airportTimeBreakdown.arrivalPreparationMinutes > 0 && <span>到着後の準備 {itineraryResult.airportTimeBreakdown.arrivalPreparationMinutes}分</span>}
@@ -603,30 +631,47 @@ function App() {
             </div>
             <p className="estimate-disclaimer">旅行ペース・予備時間・空港関連時間は試作用の暫定設定です。移動時間は未実測の仮登録値（公式経路未確認）です。空港時間は公式案内に基づく確定値ではなく、航空便への搭乗に間に合うことを保証しません。</p>
             {itineraryResult.suggestions.length ? (
-              <div className="spot-grid itinerary-grid">
-                {itineraryResult.suggestions.map((suggestion, index) => (
-                  <SpotCard
-                    key={suggestion.spot.id}
-                    spot={suggestion.spot}
-                    index={index}
-                    favorite={favorites.includes(suggestion.spot.id)}
-                    genre="指定なし"
-                    itinerary={suggestion}
-                    onFavorite={toggleFavorite}
-                    onOpen={(spotId) => { rememberCurrentScrollPosition(); setView('spots'); setSearchSubmitted(true); openSpot(spotId) }}
-                  />
-                ))}
-              </div>
+              <>
+                {facilityRequirements.length > 0 && <div className="itinerary-filter-diagnostics" aria-label="候補にならなかったスポットの理由">
+                  {itineraryResult.routesMissing > 0 && <p><strong>経路未登録：</strong>{itineraryResult.routesMissing}件は選択した経路の移動時間がありません。</p>}
+                  {itineraryResult.routesOverTime > 0 && <p><strong>時間超過：</strong>{itineraryResult.routesOverTime}件は利用可能時間を超えています。</p>}
+                  {itineraryResult.facilityMismatch > 0 && <p><strong>設備条件不一致：</strong>{itineraryResult.facilityMismatch}件は選択条件を満たしません。</p>}
+                  {itineraryResult.facilityUnconfirmed > 0 && <p><strong>設備情報未確認：</strong>{itineraryResult.facilityUnconfirmed}件は必要な設備・障壁の状態を確認できていません。</p>}
+                </div>}
+                <div className="spot-grid itinerary-grid">
+                  {itineraryResult.suggestions.map((suggestion, index) => (
+                    <SpotCard
+                      key={suggestion.spot.id}
+                      spot={suggestion.spot}
+                      index={index}
+                      favorite={favorites.includes(suggestion.spot.id)}
+                      genre="指定なし"
+                      itinerary={suggestion}
+                      onFavorite={toggleFavorite}
+                      onOpen={(spotId) => { rememberCurrentScrollPosition(); setView('spots'); setSearchSubmitted(true); openSpot(spotId) }}
+                    />
+                  ))}
+                </div>
+              </>
             ) : (
               <div className="itinerary-empty">
                 <h3>{itineraryResult.routesAvailable === 0
                   ? itineraryResult.routesMissing > 0 ? 'この経路の移動時間は未登録です' : '観光スポットがありません'
+                  : facilityRequirements.length > 0 && (itineraryResult.facilityMismatch > 0 || itineraryResult.facilityUnconfirmed > 0) ? '選択したサポート条件に合う候補がありません'
                   : '使える時間内の候補がありません'}</h3>
                 <p>{itineraryResult.routesAvailable === 0
                   ? itineraryResult.routesMissing > 0
                     ? `「${transportModeOptions.find((option) => option.value === transportMode)?.label}」は現在、選択した経路の移動時間データがありません。別の地点・移動手段を選んでください。`
                     : 'スポット情報を追加すると、ここに候補が表示されます。'
-                  : '登録済み経路の候補はありますが、移動・滞在・予備時間の合計が使える時間を超えています。時間や地点を変更してください。'}</p>
+                  : facilityRequirements.length > 0 && (itineraryResult.facilityMismatch > 0 || itineraryResult.facilityUnconfirmed > 0)
+                    ? '必要な設備は「あり」、避けたい障壁は「なし」と確認されたスポットだけが適合します。条件は自動で緩和しません。'
+                    : '登録済み経路の候補はありますが、移動・滞在・予備時間の合計が使える時間を超えています。時間や地点を変更してください。'}</p>
+                <div className="itinerary-filter-diagnostics" aria-label="候補を除外した理由">
+                  {itineraryResult.routesMissing > 0 && <p><strong>経路未登録：</strong>{itineraryResult.routesMissing}件は選択した経路の移動時間がありません。</p>}
+                  {itineraryResult.routesOverTime > 0 && <p><strong>時間超過：</strong>{itineraryResult.routesOverTime}件は利用可能時間を超えています。</p>}
+                  {facilityRequirements.length > 0 && itineraryResult.facilityMismatch > 0 && <p><strong>設備条件不一致：</strong>{itineraryResult.facilityMismatch}件は選択条件を満たしません。</p>}
+                  {facilityRequirements.length > 0 && itineraryResult.facilityUnconfirmed > 0 && <p><strong>設備情報未確認：</strong>{itineraryResult.facilityUnconfirmed}件は必要な設備・障壁の状態を確認できていません。</p>}
+                </div>
               </div>
             )}
           </section>

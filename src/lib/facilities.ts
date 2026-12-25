@@ -22,6 +22,7 @@ export type FacilityKey =
   | 'steepSlope'
 
 export type FacilityInfo = Record<FacilityKey, FacilityEntry> & { notes: string }
+export type FacilityRequirementResult = 'match' | 'mismatch' | 'unconfirmed'
 
 export const facilityDefinitions: ReadonlyArray<{ key: FacilityKey; label: string; group: 'support' | 'barrier' }> = [
   { key: 'wheelchairAccess', label: '車いす対応', group: 'support' },
@@ -84,4 +85,18 @@ export function isFacilityInfo(value: unknown): value is FacilityInfo {
       && typeof entry.source === 'string'
       && typeof entry.checkedAt === 'string'
   })
+}
+
+export function evaluateFacilityRequirements(value: unknown, requirements: readonly FacilityKey[]): FacilityRequirementResult {
+  if (requirements.length === 0) return 'match'
+  const info = normalizeFacilityInfo(value)
+  let hasUnconfirmed = false
+  for (const key of requirements) {
+    const definition = facilityDefinitions.find((item) => item.key === key)
+    if (!definition) return 'mismatch'
+    const status = info[key].status
+    if (status === 'unconfirmed') hasUnconfirmed = true
+    else if (definition.group === 'support' ? status !== 'present' : status !== 'absent') return 'mismatch'
+  }
+  return hasUnconfirmed ? 'unconfirmed' : 'match'
 }
