@@ -319,6 +319,8 @@ function App() {
   const [itineraryResult, setItineraryResult] = useState<ItineraryCalculation | null>(null)
   const [initialScreen] = useState<AppScreen>(() => ({ view, searchSubmitted, selectedId, itinerarySearchOpen, scrollY: window.scrollY }))
   const lastHistoryScreenKey = useRef(appScreenKey(initialScreen))
+  const previousSelectedId = useRef(selectedId)
+  const suppressNextDetailScroll = useRef(false)
 
   useEffect(() => {
     const currentState = window.history.state
@@ -329,6 +331,7 @@ function App() {
       const previousScreen = readAppScreen(event.state)
       if (!previousScreen) return
 
+      suppressNextDetailScroll.current = true
       lastHistoryScreenKey.current = appScreenKey(previousScreen)
       setView(previousScreen.view)
       setSearchSubmitted(previousScreen.searchSubmitted)
@@ -339,12 +342,27 @@ function App() {
       window.requestAnimationFrame(() => {
         window.scrollTo(0, previousScreen.scrollY)
         if (previousScreen.itinerarySearchOpen) itineraryHeadingRef.current?.focus({ preventScroll: true })
+        suppressNextDetailScroll.current = false
       })
     }
 
     window.addEventListener('popstate', restoreScreen)
     return () => window.removeEventListener('popstate', restoreScreen)
   }, [initialScreen])
+
+  useLayoutEffect(() => {
+    const didSelectDifferentSpot = selectedId !== null && selectedId !== previousSelectedId.current
+    previousSelectedId.current = selectedId
+    if (!didSelectDifferentSpot || suppressNextDetailScroll.current) return
+
+    const frame = window.requestAnimationFrame(() => {
+      window.scrollTo({
+        top: 0,
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [selectedId])
 
   useEffect(() => {
     const nextScreen: AppScreen = { view, searchSubmitted, selectedId, itinerarySearchOpen, scrollY: window.scrollY }
@@ -444,6 +462,7 @@ function App() {
   }
 
   function openSpot(spotId: string) {
+    rememberCurrentScrollPosition()
     setSelectedId(spotId)
     setSelectedPhotoIndex(0)
     setShowMorePairs(false)
@@ -555,7 +574,7 @@ function App() {
               <span>{t(language, 'imageDisclaimer')}</span>
             </div>
             <div className="home-planner">
-              <div className="home-form" aria-label={t(language, 'tripConditions')}>
+              <div className="home-form" role="group" aria-label={t(language, 'tripConditions')}>
                 <div className="route-card-with-swap">
                 <div className="route-select-card" role="group" aria-label={`${t(language, 'origin')} / ${t(language, 'destination')}`}>
                   <label className="route-stop-field" htmlFor="home-origin">
@@ -632,7 +651,7 @@ function App() {
                 </div>
                 <details className="support-condition-settings">
                   <summary>
-                    <span>{t(language, 'supportConditions')}</span>
+                    <span className="support-condition-summary-label"><span>{t(language, 'supportConditions')}</span><small>{t(language, 'supportConditionHint')}</small></span>
                     <span className="support-condition-summary-end">{selectedFacilityCount > 0 ? `${selectedFacilityCount}${t(language, 'selected')}` : t(language, 'optional')}<ChevronDown className="support-condition-chevron-closed" size={18} aria-hidden="true" /><ChevronUp className="support-condition-chevron-open" size={18} aria-hidden="true" /></span>
                   </summary>
                   <p className="support-condition-note">{t(language, 'supportNote')}</p>
@@ -673,14 +692,13 @@ function App() {
                 </div>
                 <div className="home-field transport-field">
                   <span id="home-transport-label"><Compass size={18} /> {t(language, 'transport')}</span>
-                  <div className="transport-options" role="radiogroup" aria-labelledby="home-transport-label">
+                  <div className="transport-options" role="group" aria-labelledby="home-transport-label">
                     {transportModeOptions.map(({ value, Icon }) => (
                       <button
                         key={value}
                         className={transportMode === value ? 'transport-choice selected' : 'transport-choice'}
                         type="button"
-                        role="radio"
-                        aria-checked={transportMode === value}
+                        aria-pressed={transportMode === value}
                         onClick={() => { setTransportMode(value as TransportMode); setItineraryResult(null) }}
                       >
                         <Icon size={23} aria-hidden="true" />
@@ -702,7 +720,7 @@ function App() {
         {view === 'home' && itinerarySearchOpen && itineraryResult && (
           <section className="home-results-panel itinerary-screen" aria-live="polite" aria-labelledby="itinerary-results-title">
             <div className="itinerary-screen-header">
-              <button className="itinerary-back-button" type="button" onClick={() => window.history.back()}><ArrowLeft size={19} />{t(language, 'back')}</button>
+              <button className="itinerary-back-button" type="button" onClick={() => window.history.back()}><ArrowLeft size={19} aria-hidden="true" />{t(language, 'back')}</button>
               <h1 id="itinerary-results-title" ref={itineraryHeadingRef} tabIndex={-1}>{t(language, 'searchResults')}</h1>
             </div>
             <div className="itinerary-summary">
@@ -743,7 +761,7 @@ function App() {
                       itinerary={suggestion}
                       language={language}
                       onFavorite={toggleFavorite}
-                      onOpen={(spotId) => { rememberCurrentScrollPosition(); setView('spots'); setSearchSubmitted(true); openSpot(spotId) }}
+                      onOpen={(spotId) => { setView('spots'); setSearchSubmitted(true); openSpot(spotId) }}
                     />
                   ))}
                 </div>
@@ -814,17 +832,15 @@ function App() {
 
         {view !== 'home' && (
         <section className="content-panel" aria-live="polite">
-          <div className={view === 'mypage' ? 'section-heading my-page-heading' : 'section-heading'}>
+          {!selectedSpot && <div className={view === 'mypage' ? 'section-heading my-page-heading' : 'section-heading'}>
             <div>
               <p className="eyebrow muted-eyebrow">{view === 'spots' ? t(language, 'spotSearch') : view === 'favorites' ? t(language, 'savedSpots') : view === 'mypage' ? t(language, 'mypage') : view === 'manage' ? 'スポット管理' : t(language, 'recommendations')}</p>
-              <h2>{selectedSpot ? t(language, 'spotDetail') : view === 'spots' ? t(language, 'sightseeingSpots') : view === 'favorites' ? t(language, 'favorites') : view === 'mypage' ? t(language, 'mypage') : view === 'manage' ? 'スポット管理' : `${cityLabel(language, city)} ${t(language, 'recommendations')}`}</h2>
+              <h2>{view === 'spots' ? t(language, 'sightseeingSpots') : view === 'favorites' ? t(language, 'favorites') : view === 'mypage' ? t(language, 'mypage') : view === 'manage' ? 'スポット管理' : `${cityLabel(language, city)} ${t(language, 'recommendations')}`}</h2>
             </div>
-            {selectedSpot ? (
-              <button className="text-button back-button" onClick={() => window.history.back()}><ArrowLeft size={16} /> {t(language, 'listBack')}</button>
-            ) : view !== 'mypage' && view !== 'manage' && (
+            {view !== 'mypage' && view !== 'manage' && (
               <span className="result-count">{visibleSpots.length}<span> {t(language, 'count')}</span></span>
             )}
-          </div>
+          </div>}
 
           {view === 'manage' ? (
             <SpotManager
@@ -878,6 +894,9 @@ function App() {
             />
           ) : selectedSpot ? (
             <article className="detail-view">
+              <div className="detail-back-row">
+                <button className="text-button back-button" onClick={() => window.history.back()}><ArrowLeft size={16} /> {t(language, 'listBack')}</button>
+              </div>
               <div
                 className={`detail-image image-tone-${selectedSpot.imageTone}`}
                 onTouchStart={(event) => { swipeStartX.current = event.changedTouches[0]?.clientX ?? null }}
@@ -914,7 +933,7 @@ function App() {
               )}
               <div className="detail-copy">
                 <div className="spot-meta"><span>{selectedDisplaySpot?.cityName}</span><span>{selectedDisplaySpot?.genre}</span><span><Timer size={14} /> {formatMessage(language, 'stayApprox', { n: selectedSpot.stayMinutes })}</span></div>
-                <h3>{selectedDisplaySpot?.name}</h3>
+                <h1 className="detail-title">{selectedDisplaySpot?.name}</h1>
                 <p className="detail-description">{selectedDisplaySpot?.summary}</p>
                 {(selectedDisplaySpot?.openingHours || selectedDisplaySpot?.closedDays || selectedDisplaySpot?.price || selectedDisplaySpot?.address) && (
                   <dl className="spot-info">
@@ -1654,40 +1673,41 @@ function SpotCard({ spot, index, favorite, genre, itinerary, language, onFavorit
 
   return (
     <article className="spot-card" style={{ animationDelay: `${index * 70}ms` }}>
-      <div className="spot-card-photo">
-        <button className={`spot-image image-tone-${spot.imageTone}`} onClick={() => onOpen(spot.id)} aria-label={language === 'en' ? `View details for ${displaySpot.name}` : `${spot.name}の詳細を見る`}>
-          <img src={spot.image} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
-          <span className="image-label">{t(language, 'imageLabel')}</span>
-          <span className="image-city">{displaySpot.cityName}</span>
-        </button>
-        <button className={favorite ? 'card-favorite is-favorite' : 'card-favorite'} onClick={() => onFavorite(spot.id)} aria-label={favorite ? t(language, 'favoriteRemove') : t(language, 'favoriteAdd')} title={favorite ? t(language, 'favoriteRemove') : t(language, 'favoriteAdd')}>
-          <Heart size={18} fill={favorite ? 'currentColor' : 'none'} />
-        </button>
-      </div>
-      <div className="card-copy">
-        <div className="spot-meta"><span>{displaySpot.genre}</span><span><Timer size={13} /> {formatMessage(language, 'stayApprox', { n: itinerary?.stayMinutes ?? spot.stayMinutes })}</span></div>
-        <p className="recommendation-reason"><Sparkles size={12} /> {reason}</p>
-        <div className="card-title-row">
-        <button className="spot-title" onClick={() => onOpen(spot.id)}>{displaySpot.name}</button>
+      <div className="spot-card-main-content">
+        <div className="spot-card-photo">
+          <span className={`spot-image image-tone-${spot.imageTone}`}>
+            <img src={spot.image} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
+            <span className="image-label">{t(language, 'imageLabel')}</span>
+            <span className="image-city">{displaySpot.cityName}</span>
+          </span>
         </div>
-        {itinerary && (
-          <div className="itinerary-details">
-            <div><span>{language === 'en' ? 'From start' : '出発地から'}</span><strong>{itinerary.outboundMinutes} {t(language, 'minutes')}</strong></div>
-            <div><span>{language === 'en' ? `Stay (${paceLabel(language, itinerary.pace)})` : `滞在（${paceLabel(language, itinerary.pace)}）`}</span><strong>{itinerary.stayMinutes} {t(language, 'minutes')}</strong></div>
-            <div><span>{language === 'en' ? 'To destination' : '目的地まで'}</span><strong>{itinerary.returnMinutes} {t(language, 'minutes')}</strong></div>
-            <div><span>{t(language, 'reserveTime')}</span><strong>{itinerary.reserveMinutes} {t(language, 'minutes')}</strong></div>
-            {itinerary.airportTimeBreakdown.arrivalPreparationMinutes > 0 && <div><span>{t(language, 'arrivalPreparation')}</span><strong>{itinerary.airportTimeBreakdown.arrivalPreparationMinutes} {t(language, 'minutes')}</strong></div>}
-            {itinerary.airportTimeBreakdown.boardingPreparationMinutes > 0 && <div><span>{t(language, 'boardingPreparation')}</span><strong>{itinerary.airportTimeBreakdown.boardingPreparationMinutes} {t(language, 'minutes')}</strong></div>}
-            {itinerary.airportTimeBreakdown.rentalCarReturnMinutes > 0 && <div><span>{t(language, 'rentalCarReturn')}</span><strong>{itinerary.airportTimeBreakdown.rentalCarReturnMinutes} {t(language, 'minutes')}</strong></div>}
-            {itinerary.airportTimeBreakdown.totalMinutes > 0 && <div><span>{t(language, 'airportSettings')} total</span><strong>{itinerary.airportTimeBreakdown.totalMinutes} {t(language, 'minutes')}</strong></div>}
-            <div className="itinerary-total"><span>{language === 'en' ? 'Total' : '合計'}</span><strong>{itinerary.totalMinutes} {t(language, 'minutes')}</strong></div>
-            <div className="itinerary-remaining"><span>{language === 'en' ? 'Remaining' : '残り'}</span><strong>{itinerary.remainingMinutes} {t(language, 'minutes')}</strong></div>
-            <p>{itinerary.reason} {language === 'en' ? `The recommended ${itinerary.recommendedStayMinutes} min stay is adjusted for a ${paceLabel(language, itinerary.pace).toLowerCase()} pace.` : `推奨${itinerary.recommendedStayMinutes}分を${paceLabel(language, itinerary.pace)}の設定で調整しています。`}</p>
-          </div>
-        )}
-        <p className="card-summary">{displaySpot.summary}</p>
-        <button className="card-open" onClick={() => onOpen(spot.id)}>{language === 'en' ? 'View details' : '詳細を見る'} <ArrowRight size={15} /></button>
+        <div className="card-copy">
+          <div className="spot-meta"><span>{displaySpot.genre}</span><span><Timer size={13} aria-hidden="true" /> {formatMessage(language, 'stayApprox', { n: itinerary?.stayMinutes ?? spot.stayMinutes })}</span></div>
+          <p className="recommendation-reason"><Sparkles size={12} aria-hidden="true" /> {reason}</p>
+          <div className="card-title-row"><strong className="spot-title">{displaySpot.name}</strong></div>
+          {itinerary && (
+            <div className="itinerary-details">
+              <div><span>{language === 'en' ? 'From start' : '出発地から'}</span><strong>{itinerary.outboundMinutes} {t(language, 'minutes')}</strong></div>
+              <div><span>{language === 'en' ? `Stay (${paceLabel(language, itinerary.pace)})` : `滞在（${paceLabel(language, itinerary.pace)}）`}</span><strong>{itinerary.stayMinutes} {t(language, 'minutes')}</strong></div>
+              <div><span>{language === 'en' ? 'To destination' : '目的地まで'}</span><strong>{itinerary.returnMinutes} {t(language, 'minutes')}</strong></div>
+              <div><span>{t(language, 'reserveTime')}</span><strong>{itinerary.reserveMinutes} {t(language, 'minutes')}</strong></div>
+              {itinerary.airportTimeBreakdown.arrivalPreparationMinutes > 0 && <div><span>{t(language, 'arrivalPreparation')}</span><strong>{itinerary.airportTimeBreakdown.arrivalPreparationMinutes} {t(language, 'minutes')}</strong></div>}
+              {itinerary.airportTimeBreakdown.boardingPreparationMinutes > 0 && <div><span>{t(language, 'boardingPreparation')}</span><strong>{itinerary.airportTimeBreakdown.boardingPreparationMinutes} {t(language, 'minutes')}</strong></div>}
+              {itinerary.airportTimeBreakdown.rentalCarReturnMinutes > 0 && <div><span>{t(language, 'rentalCarReturn')}</span><strong>{itinerary.airportTimeBreakdown.rentalCarReturnMinutes} {t(language, 'minutes')}</strong></div>}
+              {itinerary.airportTimeBreakdown.totalMinutes > 0 && <div><span>{t(language, 'airportSettings')} total</span><strong>{itinerary.airportTimeBreakdown.totalMinutes} {t(language, 'minutes')}</strong></div>}
+              <div className="itinerary-total"><span>{language === 'en' ? 'Total' : '合計'}</span><strong>{itinerary.totalMinutes} {t(language, 'minutes')}</strong></div>
+              <div className="itinerary-remaining"><span>{language === 'en' ? 'Remaining' : '残り'}</span><strong>{itinerary.remainingMinutes} {t(language, 'minutes')}</strong></div>
+              <p>{itinerary.reason} {language === 'en' ? `The recommended ${itinerary.recommendedStayMinutes} min stay is adjusted for a ${paceLabel(language, itinerary.pace).toLowerCase()} pace.` : `推奨${itinerary.recommendedStayMinutes}分を${paceLabel(language, itinerary.pace)}の設定で調整しています。`}</p>
+            </div>
+          )}
+          <p className="card-summary">{displaySpot.summary}</p>
+          <span className="card-open">{language === 'en' ? 'View details' : '詳細を見る'} <ArrowRight size={15} aria-hidden="true" /></span>
+        </div>
       </div>
+      <button className="spot-card-open-overlay" type="button" aria-label={language === 'en' ? `View details for ${displaySpot.name}` : `${spot.name}の詳細を見る`} onClick={() => onOpen(spot.id)} />
+      <button className={favorite ? 'card-favorite is-favorite' : 'card-favorite'} type="button" onClick={() => onFavorite(spot.id)} aria-label={favorite ? t(language, 'favoriteRemove') : t(language, 'favoriteAdd')} aria-pressed={favorite} title={favorite ? t(language, 'favoriteRemove') : t(language, 'favoriteAdd')}>
+        <Heart size={18} aria-hidden="true" fill={favorite ? 'currentColor' : 'none'} />
+      </button>
     </article>
   )
 }
