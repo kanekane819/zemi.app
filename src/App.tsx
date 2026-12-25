@@ -1,14 +1,18 @@
 import { type ChangeEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDownUp, ArrowLeft, ArrowRight, ArrowUp, Baby, Bike, BusFront, CarFront, CarTaxiFront, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, CircleHelp, Compass, Coffee, ExternalLink, Footprints, Globe, Heart, House, ImagePlus, Landmark, Leaf, ListPlus, MapPin, ParkingCircle, Pencil, Plus, Save, Search, Sparkles, Timer, TrainFront, Trash2, TriangleAlert, UserRound, UtensilsCrossed, Waves, X, Zap } from 'lucide-react'
+import { ArrowDownUp, ArrowLeft, ArrowRight, ArrowUp, Baby, Bike, BusFront, CarFront, CarTaxiFront, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, CircleHelp, Compass, Coffee, ExternalLink, Footprints, Globe, Heart, House, ImagePlus, Landmark, LayoutGrid, Leaf, List, ListPlus, MapPin, ParkingCircle, Pencil, Plane, Plus, Save, Search, SlidersHorizontal, Sparkles, Timer, TrainFront, Trash2, TriangleAlert, UserRound, UtensilsCrossed, Waves, X, Zap } from 'lucide-react'
 import { createBackup, parseBackupJson, restoreBackup, type BackupPreview, type CityId, type Genre, type Spot, type VisitRecord } from './lib/backup'
 import { emptyFacilityInfo, facilityDefinitions, facilityStatusLabels, normalizeFacilityInfo, type FacilityEntry, type FacilityInfo, type FacilityKey, type FacilityStatus } from './lib/facilities'
 import { readSupportPreferences, saveSupportPreferences } from './lib/supportPreferences'
 import { migrateStoredSpotAddresses } from './lib/spotAddressMigration'
+import { migrateStoredSpotPhotos } from './lib/spotPhotoMigration'
+import { getDefaultSpotPhoto, getPhotoAttribution } from './lib/photoAttributions'
 import { calculateItineraries, defaultAirportTimeMinutes, defaultReserveMinutes, defaultTravelPace, registeredLocations, reserveMinuteChoices, reserveMinutesByPace, stayAdjustmentPercentByPace, travelPaceLabels, type ItineraryCalculation, type ItinerarySuggestion, type TransportMode, type TravelPace } from './lib/itinerary'
 import { cityLabel, facilityLabel, facilityStatusLabel, formatMessage, genreLabel, localizeSpot, localizeText, paceLabel, readLanguage, t, transportLabel, type Language } from './lib/i18n'
 import './App.css'
 
 type View = 'home' | 'spots' | 'favorites' | 'mypage' | 'manage'
+type FavoriteDisplayMode = 'cards' | 'list'
+type FavoriteSortMode = 'newest' | 'oldest' | 'name'
 type AppScreen = { view: View; searchSubmitted: boolean; selectedId: string | null; itinerarySearchOpen: boolean; scrollY: number }
 
 function readAppScreen(value: unknown): AppScreen | null {
@@ -45,50 +49,50 @@ const defaultSpots: Spot[] = [
     id: 'rurikoji', name: '瑠璃光寺 五重塔', city: 'yamaguchi', cityName: '山口市', genre: '歴史・文化', stayMinutes: 60,
     summary: '香山公園に佇む、山口を代表する歴史的な風景。静かな境内をゆっくり歩くひとときを。', keywords: ['寺院', '歴史', '景色', 'ドライブ', '散歩'],
     openingHours: '24時間営業', closedDays: '休業日なし', price: '無料', address: '〒753-0081 山口県山口市香山町7-1', infoSource: '山口県観光サイト・山口市公式（2026-12-25確認）', localPick: true, pairIds: ['yuda', 'kitsune', 'vansan'],
-    image: 'https://images.unsplash.com/photo-1478436127897-769e1b3f0f36?auto=format&fit=crop&w=1000&q=80', imageTone: 'sage',
+    image: getDefaultSpotPhoto('rurikoji'), imageTone: 'sage',
   },
   {
     id: 'yuda', name: '湯田温泉街', city: 'yamaguchi', cityName: '山口市', genre: '温泉', stayMinutes: 30,
     summary: '足湯や温泉街の散策を楽しめる、山口市中心部の立ち寄りスポット。', keywords: ['温泉', '露天風呂', 'リラックス', '日帰り', 'ドライブ', 'カフェ'], localPick: true, pairIds: ['rurikoji', 'kitsune', 'vansan'],
-    image: 'https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=1000&q=80', imageTone: 'coral',
+    image: getDefaultSpotPhoto('yuda'), imageTone: 'coral',
   },
   {
     id: 'akiyoshido', name: '秋芳洞', city: 'mine', cityName: '美祢市', genre: '自然', stayMinutes: 90,
     summary: '秋吉台の地下に広がる鍾乳洞。洞内を歩きながら、自然がつくった景観を楽しめます。', keywords: ['鍾乳洞', '洞窟', '秋吉台', '自然', 'ドライブ', '観光'],
     openingHours: '9:00〜17:30', closedDays: '休業日なし', price: '大人1,600円 / 中学生1,300円 / 小学生850円', address: '〒754-0511 山口県美祢市秋芳町秋吉3506-2', infoSource: 'Google、ChatGPT（資料記載）', localPick: false, pairIds: [],
-    image: 'https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1000&q=80', imageTone: 'green',
+    image: getDefaultSpotPhoto('akiyoshido'), imageTone: 'green',
   },
   {
     id: 'kitsune', name: '狐の足あと', city: 'yamaguchi', cityName: '山口市', genre: '温泉', stayMinutes: 90,
     summary: '湯田温泉の足湯と喫茶を楽しめる施設。散策の途中の休憩にもおすすめです。', keywords: ['足湯', '喫茶', 'カフェ', '温泉', 'ドライブ', '休憩'],
     openingHours: '9:00〜21:30', closedDays: '休業日なし', price: '足湯: 大人200円 / 小中学生100円', address: '〒753-0056 山口県山口市湯田温泉2丁目1-3', infoSource: '山口市公式・狐の足あと公式資料（2026-12-25確認）', localPick: false, pairIds: ['yuda', 'rurikoji', 'vansan'],
-    image: 'https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=1000&q=80', imageTone: 'coral',
+    image: getDefaultSpotPhoto('kitsune'), imageTone: 'coral',
   },
   {
     id: 'vansan', name: 'Italian Kitchen VANSAN 湯田店', city: 'yamaguchi', cityName: '山口市', genre: 'グルメ', stayMinutes: 90,
     summary: '湯田温泉エリアにあるイタリアンレストラン。食事やカフェ利用の候補です。', keywords: ['イタリアン', 'レストラン', 'カフェ', 'ランチ', 'グルメ', 'ドライブ'],
     openingHours: '11:00〜23:00', closedDays: '休業日なし', price: '予算目安 2,000円', address: '〒753-0056 山口県山口市湯田温泉6丁目8-3', infoSource: 'Google（資料記載）', localPick: false, pairIds: ['yuda', 'kitsune', 'rurikoji'],
-    image: 'https://images.unsplash.com/photo-1498654896293-37a604a6c782?auto=format&fit=crop&w=1000&q=80', imageTone: 'yellow',
+    image: getDefaultSpotPhoto('vansan'), imageTone: 'yellow',
   },
   {
     id: 'motonosumi', name: '元乃隅神社', city: 'nagato', cityName: '長門市', genre: '歴史・文化', stayMinutes: 60,
     summary: '日本海を望む景色と鳥居の連なりで知られる、長門の海辺の神社。', keywords: ['神社', '海', '景色', 'ドライブ', '写真'], localPick: true, pairIds: ['senjojiki'],
-    image: 'https://images.unsplash.com/photo-1528360983277-13d401cdc186?auto=format&fit=crop&w=1000&q=80', imageTone: 'blue',
+    image: getDefaultSpotPhoto('motonosumi'), imageTone: 'blue',
   },
   {
     id: 'senjojiki', name: '千畳敷', city: 'nagato', cityName: '長門市', genre: '自然', stayMinutes: 45,
     summary: '高台から日本海を見渡す景勝地。天候や現地状況を確認してお出かけください。', keywords: ['展望', '海', 'ドライブ', '自然', '景色'], localPick: false, pairIds: ['motonosumi'],
-    image: 'https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1000&q=80', imageTone: 'green',
+    image: getDefaultSpotPhoto('senjojiki'), imageTone: 'green',
   },
   {
     id: 'karato', name: '唐戸市場', city: 'shimonoseki', cityName: '下関市', genre: 'グルメ', stayMinutes: 60,
     summary: '関門海峡のそばで、海の幸や市場のにぎわいに出会えるスポット。', keywords: ['市場', 'グルメ', '海鮮', 'カフェ', 'ランチ', 'ドライブ'], localPick: true, pairIds: ['akamagu'],
-    image: 'https://images.unsplash.com/photo-1579871494447-9811cf80d66c?auto=format&fit=crop&w=1000&q=80', imageTone: 'yellow',
+    image: getDefaultSpotPhoto('karato'), imageTone: 'yellow',
   },
   {
     id: 'akamagu', name: '赤間神宮', city: 'shimonoseki', cityName: '下関市', genre: '歴史・文化', stayMinutes: 40,
     summary: '関門海峡を望む場所に建つ、下関の歴史にゆかりの深い神宮。', keywords: ['神社', '歴史', '寺院', '散歩', 'ドライブ'], localPick: false, pairIds: ['karato'],
-    image: 'https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=1000&q=80', imageTone: 'coral',
+    image: getDefaultSpotPhoto('akamagu'), imageTone: 'coral',
   },
 ]
 
@@ -109,24 +113,60 @@ const travelPaceOptions = [
 ] as const
 const spotStorageKey = 'yamaguchi-plus-one:spots'
 const favoriteStorageKey = 'yamaguchi-plus-one:favorites'
+const favoriteDisplayStorageKey = 'yamaguchi-plus-one:favorites-display-mode'
+const favoriteSortStorageKey = 'yamaguchi-plus-one:favorites-sort-mode'
 const visitStorageKey = 'yamaguchi-plus-one:visits'
 const languageStorageKey = 'yamaguchi-plus-one:language'
 const addressMigrationBackupKey = 'yamaguchi-plus-one:address-migration-v1:spots-backup'
 const addressMigrationMarkerKey = 'yamaguchi-plus-one:address-migration-v1:done'
+const photoMigrationBackupKey = 'yamaguchi-plus-one:photo-migration-v1:spots-backup'
+const photoMigrationMarkerKey = 'yamaguchi-plus-one:photo-migration-v1:done'
 
-function LanguageSwitcher({ language, onChange }: { language: Language; onChange: (language: Language) => void }) {
-  const [open, setOpen] = useState(false)
+function PhotoCredit({ spotId, image, language, compact = false, showSourceLink = false }: { spotId: string; image: string; language: Language; compact?: boolean; showSourceLink?: boolean }) {
+  const attribution = getPhotoAttribution(spotId, image)
+  if (!attribution) return null
+  return (
+    <div className={compact ? 'photo-credit photo-credit-compact' : 'photo-credit'}>
+      <span>{t(language, 'photoCreditBy')} <a href={attribution.filePageUrl} target="_blank" rel="noreferrer">{attribution.author}</a></span>
+      {showSourceLink && <span>{t(language, 'photoSourceLabel')} <a href={attribution.filePageUrl} target="_blank" rel="noreferrer">Wikimedia Commons</a></span>}
+      <span> · <a href={attribution.licenseUrl} target="_blank" rel="noreferrer">{attribution.license}</a></span>
+      <span> · {language === 'en' ? attribution.changes : t(language, 'photoCreditChanges')}</span>
+      {attribution.requiredCredit && <span className="photo-required-credit">{attribution.requiredCredit}</span>}
+      {attribution.showFilePageUrl && <a className="photo-credit-url" href={attribution.filePageUrl} target="_blank" rel="noreferrer">{attribution.filePageUrl}</a>}
+    </div>
+  )
+}
+
+function PhotoPlaceholder({ language }: { language: Language }) {
+  return <div className="photo-preparing" role="img" aria-label={t(language, 'photoPreparing')}><ImagePlus size={21} aria-hidden="true" /><span>{t(language, 'photoPreparing')}</span></div>
+}
+
+function PhotoInfoDisclosure({ spotId, image, language }: { spotId: string; image: string; language: Language }) {
+  const attribution = getPhotoAttribution(spotId, image)
+  if (!attribution) return null
+  return (
+    <div className="photo-info-disclosure-wrap">
+      <details className="photo-info-disclosure">
+        <summary aria-label={t(language, 'photoInfo')}>{t(language, 'photoInfo')}</summary>
+        <PhotoCredit spotId={spotId} image={image} language={language} compact showSourceLink />
+      </details>
+      {attribution.requiredCredit && <span className="photo-required-credit-visible">{attribution.requiredCredit}</span>}
+    </div>
+  )
+}
+
+function LanguageSwitcher({ language, onChange, open, onOpenChange }: { language: Language; onChange: (language: Language) => void; open: boolean; onOpenChange: (open: boolean) => void }) {
   const menuRef = useRef<HTMLDivElement | null>(null)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
 
   useEffect(() => {
     if (!open) return
     function closeOnOutside(event: MouseEvent) {
-      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) setOpen(false)
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) onOpenChange(false)
     }
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key === 'Escape') {
-        setOpen(false)
+        onOpenChange(false)
         triggerRef.current?.focus()
       }
     }
@@ -136,7 +176,7 @@ function LanguageSwitcher({ language, onChange }: { language: Language; onChange
       document.removeEventListener('mousedown', closeOnOutside)
       document.removeEventListener('keydown', closeOnEscape)
     }
-  }, [open])
+  }, [open, onOpenChange])
 
   function moveMenuFocus(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
@@ -150,11 +190,11 @@ function LanguageSwitcher({ language, onChange }: { language: Language; onChange
 
   return (
     <div className="language-switcher" ref={menuRef}>
-      <button ref={triggerRef} className="language-trigger" type="button" aria-label={t(language, 'languageSelect')} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
+      <button ref={triggerRef} className="language-trigger" type="button" aria-label={t(language, 'languageSelect')} aria-haspopup="menu" aria-expanded={open} onClick={() => onOpenChange(!open)}>
         <Globe size={24} aria-hidden="true" />
       </button>
       {open && <div className="language-menu" role="menu" aria-label={t(language, 'languageSelect')} onKeyDown={moveMenuFocus}>
-        {(['ja', 'en'] as const).map((option) => <button key={option} className="language-menu-item" type="button" role="menuitemradio" aria-checked={language === option} onClick={() => { onChange(option); setOpen(false); window.requestAnimationFrame(() => triggerRef.current?.focus()) }}>
+        {(['ja', 'en'] as const).map((option) => <button key={option} className="language-menu-item" type="button" role="menuitemradio" aria-checked={language === option} onClick={() => { onChange(option); onOpenChange(false); window.requestAnimationFrame(() => triggerRef.current?.focus()) }}>
           <span>{option === 'ja' ? '日本語' : 'English'}</span>{language === option && <Check size={17} aria-hidden="true" />}
         </button>)}
       </div>}
@@ -194,11 +234,17 @@ function readSpots(): Spot[] {
         && typeof spot.imageTone === 'string'
     }).map((spot) => ({ ...spot, facilityInfo: normalizeFacilityInfo(spot.facilityInfo) }))
 
-    return migrateStoredSpotAddresses(window.localStorage, {
+    const addressMigratedSpots = migrateStoredSpotAddresses(window.localStorage, {
       spots: spotStorageKey,
       backup: addressMigrationBackupKey,
       marker: addressMigrationMarkerKey,
     }, stored, validatedSpots, defaultSpots)
+    const photoMigrationInputJson = window.localStorage.getItem(spotStorageKey) ?? stored
+    return migrateStoredSpotPhotos(window.localStorage, {
+      spots: spotStorageKey,
+      backup: photoMigrationBackupKey,
+      marker: photoMigrationMarkerKey,
+    }, photoMigrationInputJson, addressMigratedSpots, defaultSpots)
   } catch {
     return defaultSpots
   }
@@ -212,6 +258,40 @@ function readFavorites(): string[] {
   } catch {
     return []
   }
+}
+
+function readFavoriteDisplayMode(): FavoriteDisplayMode {
+  try {
+    return window.localStorage.getItem(favoriteDisplayStorageKey) === 'list' ? 'list' : 'cards'
+  } catch {
+    return 'cards'
+  }
+}
+
+function readFavoriteSortMode(): FavoriteSortMode {
+  try {
+    const stored = window.localStorage.getItem(favoriteSortStorageKey)
+    return stored === 'oldest' || stored === 'name' ? stored : 'newest'
+  } catch {
+    return 'newest'
+  }
+}
+
+// These presentation-only readings are used only while the stored Japanese name
+// exactly matches. They are never written to spot records or backup data.
+// Reference checks: Yamaguchi Prefecture cultural assets, Yamaguchi City tourism,
+// National Film Archive location data, VANSAN official store page, Nagato Nanavi,
+// Yamaguchi Prefecture's welfare map, and the Shimonoseki visitor guide.
+const verifiedFavoriteNameReadings: Record<string, { name: string; reading: string }> = {
+  rurikoji: { name: '瑠璃光寺 五重塔', reading: 'るりこうじごじゅうのとう' },
+  yuda: { name: '湯田温泉街', reading: 'ゆだおんせんがい' },
+  akiyoshido: { name: '秋芳洞', reading: 'あきよしどう' },
+  kitsune: { name: '狐の足あと', reading: 'きつねのあしあと' },
+  vansan: { name: 'Italian Kitchen VANSAN 湯田店', reading: 'いたりあんきっちんばんさんゆだてん' },
+  motonosumi: { name: '元乃隅神社', reading: 'もとのすみじんじゃ' },
+  senjojiki: { name: '千畳敷', reading: 'せんじょうじき' },
+  karato: { name: '唐戸市場', reading: 'からといちば' },
+  akamagu: { name: '赤間神宮', reading: 'あかまじんぐう' },
 }
 
 function readVisitRecords(): VisitRecord[] {
@@ -284,6 +364,7 @@ async function compressSpotPhoto(file: File): Promise<string> {
 
 function App() {
   const [language, setLanguage] = useState<Language>(() => readLanguage(window.localStorage.getItem(languageStorageKey)))
+  const [keyboardModality, setKeyboardModality] = useState(false)
   const [savedSupportPreferences, setSavedSupportPreferences] = useState<FacilityKey[]>(() => readSupportPreferences(window.localStorage))
   const [origin, setOrigin] = useState('山口宇部空港')
   const [originLocationId, setOriginLocationId] = useState('yamaguchi-ube-airport')
@@ -303,6 +384,7 @@ function App() {
   const [rentalCarReturnMinutes, setRentalCarReturnMinutes] = useState<number>(defaultAirportTimeMinutes.rentalCarReturn)
   const [genre, setGenre] = useState<Genre | '指定なし'>('指定なし')
   const [view, setView] = useState<View>('home')
+  const [managerInitialSection, setManagerInitialSection] = useState<'backup' | 'spots'>('spots')
   const [searchSubmitted, setSearchSubmitted] = useState(false)
   const [itinerarySearchOpen, setItinerarySearchOpen] = useState(false)
   const [focusResultsHeading, setFocusResultsHeading] = useState(false)
@@ -315,12 +397,34 @@ function App() {
   const [spots, setSpots] = useState<Spot[]>(readSpots)
   const [spotStorageError, setSpotStorageError] = useState(false)
   const [favorites, setFavorites] = useState<string[]>(readFavorites)
+  const [favoriteDisplayMode, setFavoriteDisplayMode] = useState<FavoriteDisplayMode>(readFavoriteDisplayMode)
+  const [favoriteSortMode, setFavoriteSortMode] = useState<FavoriteSortMode>(readFavoriteSortMode)
+  const [favoriteSettingsOpen, setFavoriteSettingsOpen] = useState(false)
+  const [languageMenuOpen, setLanguageMenuOpen] = useState(false)
+  const favoriteSettingsAnchorRef = useRef<HTMLDivElement | null>(null)
+  const favoriteSettingsButtonRef = useRef<HTMLButtonElement | null>(null)
   const [visitRecords, setVisitRecords] = useState<VisitRecord[]>(readVisitRecords)
   const [itineraryResult, setItineraryResult] = useState<ItineraryCalculation | null>(null)
   const [initialScreen] = useState<AppScreen>(() => ({ view, searchSubmitted, selectedId, itinerarySearchOpen, scrollY: window.scrollY }))
   const lastHistoryScreenKey = useRef(appScreenKey(initialScreen))
   const previousSelectedId = useRef(selectedId)
   const suppressNextDetailScroll = useRef(false)
+
+  useEffect(() => {
+    function markKeyboardInput() {
+      setKeyboardModality(true)
+    }
+    function markPointerInput() {
+      setKeyboardModality(false)
+    }
+
+    document.addEventListener('keydown', markKeyboardInput, true)
+    document.addEventListener('pointerdown', markPointerInput, true)
+    return () => {
+      document.removeEventListener('keydown', markKeyboardInput, true)
+      document.removeEventListener('pointerdown', markPointerInput, true)
+    }
+  }, [])
 
   useEffect(() => {
     const currentState = window.history.state
@@ -389,6 +493,48 @@ function App() {
   }, [favorites])
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem(favoriteDisplayStorageKey, favoriteDisplayMode)
+    } catch {
+      // Keep the current in-memory preference when browser storage is unavailable.
+    }
+  }, [favoriteDisplayMode])
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(favoriteSortStorageKey, favoriteSortMode)
+    } catch {
+      // Keep the current in-memory preference when browser storage is unavailable.
+    }
+  }, [favoriteSortMode])
+
+  useEffect(() => {
+    if (!favoriteSettingsOpen) return
+    function handleOpenSettingsEvents(event: Event) {
+      if (event instanceof KeyboardEvent && event.key === 'Escape') {
+        event.preventDefault()
+        setFavoriteSettingsOpen(false)
+        window.requestAnimationFrame(() => favoriteSettingsButtonRef.current?.focus({ preventScroll: true }))
+        return
+      }
+      if (event.type === 'pointerdown' || event.type === 'click') {
+        const target = event.target
+        if (!(target instanceof Node) || favoriteSettingsAnchorRef.current?.contains(target)) return
+        if (target instanceof Element && target.closest('.favorites-settings-backdrop')) return
+        setFavoriteSettingsOpen(false)
+      }
+    }
+    document.addEventListener('keydown', handleOpenSettingsEvents)
+    document.addEventListener('pointerdown', handleOpenSettingsEvents)
+    document.addEventListener('click', handleOpenSettingsEvents)
+    return () => {
+      document.removeEventListener('keydown', handleOpenSettingsEvents)
+      document.removeEventListener('pointerdown', handleOpenSettingsEvents)
+      document.removeEventListener('click', handleOpenSettingsEvents)
+    }
+  }, [favoriteSettingsOpen])
+
+  useEffect(() => {
     window.localStorage.setItem(visitStorageKey, JSON.stringify(visitRecords))
   }, [visitRecords])
 
@@ -433,6 +579,24 @@ function App() {
         && matchesKeyword(spot)
     })
     .sort((first, second) => {
+      if (view === 'favorites') {
+        const firstStoredIndex = favorites.indexOf(first.id)
+        const secondStoredIndex = favorites.indexOf(second.id)
+        if (favoriteSortMode === 'newest') return secondStoredIndex - firstStoredIndex
+        if (favoriteSortMode === 'oldest') return firstStoredIndex - secondStoredIndex
+
+        if (language === 'en') {
+          return localizeSpot(first, language).name.localeCompare(localizeSpot(second, language).name, 'en', { sensitivity: 'base', numeric: true })
+            || firstStoredIndex - secondStoredIndex
+        }
+
+        const firstReading = verifiedFavoriteNameReadings[first.id]?.name === first.name ? verifiedFavoriteNameReadings[first.id].reading : null
+        const secondReading = verifiedFavoriteNameReadings[second.id]?.name === second.name ? verifiedFavoriteNameReadings[second.id].reading : null
+        if (firstReading && secondReading) return firstReading.localeCompare(secondReading, 'ja-JP', { sensitivity: 'base' }) || firstStoredIndex - secondStoredIndex
+        if (firstReading) return -1
+        if (secondReading) return 1
+        return firstStoredIndex - secondStoredIndex
+      }
       const firstScore = (genre !== '指定なし' && first.genre === genre ? 40 : 0) + (first.localPick ? 15 : 0)
       const secondScore = (genre !== '指定なし' && second.genre === genre ? 40 : 0) + (second.localPick ? 15 : 0)
       return secondScore - firstScore || localizeSpot(first, language).name.localeCompare(localizeSpot(second, language).name, language === 'en' ? 'en' : 'ja')
@@ -453,6 +617,11 @@ function App() {
     setFavorites((current) => current.includes(spotId)
       ? current.filter((id) => id !== spotId)
       : [...current, spotId])
+  }
+
+  function closeFavoriteSettings() {
+    setFavoriteSettingsOpen(false)
+    window.requestAnimationFrame(() => favoriteSettingsButtonRef.current?.focus({ preventScroll: true }))
   }
 
   function toggleVisitRecord(spotId: string) {
@@ -539,8 +708,10 @@ function App() {
     return true
   }
 
+  const homePhotoSpot = spots[0] ? localizeSpot(spots[0], language) : null
+
   return (
-    <div className="app-shell">
+    <div className={`app-shell${keyboardModality ? ' keyboard-modality' : ''}`}>
       <header className={view === 'manage' ? 'topbar' : 'topbar app-topbar'}>
         <a className="topbar-brand" href="#top" onClick={(event) => { event.preventDefault(); setView('home'); setItinerarySearchOpen(false); setSelectedId(null) }}>
           やまぐち<span className="brand-plus">＋</span>1<small>（仮称）</small>
@@ -559,21 +730,28 @@ function App() {
             <UserRound size={17} /> {t(language, 'mypage')}
           </button>
         </nav>
-        {view !== 'manage' && <LanguageSwitcher language={language} onChange={changeLanguage} />}
+        {view !== 'manage' && <LanguageSwitcher language={language} onChange={changeLanguage} open={languageMenuOpen} onOpenChange={(open) => { setLanguageMenuOpen(open); if (open) setFavoriteSettingsOpen(false) }} />}
       </header>
 
-      <main id="top" className={view === 'manage' ? 'main-layout' : `main-layout app-main${view === 'home' && !selectedSpot ? ' home-main' : ''}`}>
+      <main id="top" className={view === 'manage' ? 'main-layout' : `main-layout app-main${view === 'home' && !selectedSpot ? ' home-main' : ''}${view === 'spots' && !selectedSpot ? ' spots-main' : ''}${view === 'mypage' ? ' mypage-main' : ''}${view === 'favorites' && !selectedSpot ? ' favorites-main' : ''}`}>
         {view === 'home' && !selectedSpot && !itinerarySearchOpen && (
           <section className="home-panel" aria-labelledby="home-title">
-            <div className="home-heading">
-            <h1 id="home-title">{t(language, 'homeTitle')}</h1>
-            <p className="home-intro">{t(language, 'homeIntro')}</p>
-            </div>
-            <div className="home-photo">
-              {spots[0]?.image && <img src={spots[0].image} alt="" />}
-              <span>{t(language, 'imageDisclaimer')}</span>
+            <div className="home-hero">
+              <div className="home-heading">
+                <h1 id="home-title">{t(language, 'homeTitle')}</h1>
+                <p className="home-intro">{t(language, 'homeIntro')}</p>
+              </div>
+              <div className="home-photo">
+                {spots[0]?.image ? <img src={spots[0].image} alt="" /> : <PhotoPlaceholder language={language} />}
+                {homePhotoSpot && <span className="home-photo-caption"><strong>{homePhotoSpot.name}</strong><span>{homePhotoSpot.cityName}</span></span>}
+              </div>
+              {spots[0] && getPhotoAttribution(spots[0].id, spots[0].image) && <details className="home-photo-info">
+                <summary>{t(language, 'photoInfo')}</summary>
+                <PhotoCredit spotId={spots[0].id} image={spots[0].image} language={language} compact showSourceLink />
+              </details>}
             </div>
             <div className="home-planner">
+              <h2 className="home-planner-heading"><span aria-hidden="true"><Compass size={19} /></span>{t(language, 'tripPlannerHeading')}</h2>
               <div className="home-form" role="group" aria-label={t(language, 'tripConditions')}>
                 <div className="route-card-with-swap">
                 <div className="route-select-card" role="group" aria-label={`${t(language, 'origin')} / ${t(language, 'destination')}`}>
@@ -611,7 +789,7 @@ function App() {
                 {(originIsAirport || destinationIsAirport) && (
                   <div className="airport-time-section">
                     <details className="airport-time-settings">
-                      <summary><span>{t(language, 'airportSettings')}</span><span className="airport-time-summary-end"><small>{t(language, 'optionalDemo')}</small><ChevronDown className="airport-time-chevron airport-time-chevron-closed" size={18} aria-hidden="true" /><ChevronUp className="airport-time-chevron airport-time-chevron-open" size={18} aria-hidden="true" /></span></summary>
+                      <summary><span className="airport-time-title"><Plane size={18} aria-hidden="true" />{t(language, 'airportSettings')}</span><span className="airport-time-summary-end"><small>{t(language, 'optionalDemo')}</small><ChevronDown className="airport-time-chevron airport-time-chevron-closed" size={18} aria-hidden="true" /><ChevronUp className="airport-time-chevron airport-time-chevron-open" size={18} aria-hidden="true" /></span></summary>
                       <div className="airport-time-options">
                         {originIsAirport && (
                           <div className="airport-time-option">
@@ -645,12 +823,14 @@ function App() {
                   </label>
                   <label className="home-field home-setting-field" htmlFor="home-reserve"><span><Timer size={18} /> {t(language, 'reserveTime')}</span>
                     <select id="home-reserve" value={reserveMinutes} onChange={(event) => { setReserveMinutes(Number(event.target.value)); setItineraryResult(null) }}>
-                      {reserveMinuteChoices.map((minutes) => <option key={minutes} value={minutes}>{minutes} {t(language, 'minutes')}{minutes === defaultReserveMinutes ? (language === 'en' ? ' (standard)' : '（標準・暫定）') : ''}</option>)}
+                      {reserveMinuteChoices.map((minutes) => <option key={minutes} value={minutes}>{minutes} {t(language, 'minutes')}</option>)}
                     </select>
+                    <small className="reserve-standard-note">{defaultReserveMinutes} {t(language, 'minutes')} · {t(language, 'standardProvisional')}</small>
                   </label>
                 </div>
                 <details className="support-condition-settings">
                   <summary>
+                    <span className="support-condition-summary-icon" aria-hidden="true"><Compass size={18} /></span>
                     <span className="support-condition-summary-label"><span>{t(language, 'supportConditions')}</span><small>{t(language, 'supportConditionHint')}</small></span>
                     <span className="support-condition-summary-end">{selectedFacilityCount > 0 ? `${selectedFacilityCount}${t(language, 'selected')}` : t(language, 'optional')}<ChevronDown className="support-condition-chevron-closed" size={18} aria-hidden="true" /><ChevronUp className="support-condition-chevron-open" size={18} aria-hidden="true" /></span>
                   </summary>
@@ -790,11 +970,11 @@ function App() {
           </section>
         )}
         {view === 'spots' && !selectedSpot && (
-        <section className="filter-panel" aria-labelledby="search-title">
+        <section className="filter-panel spot-discovery-panel" aria-labelledby="search-title">
           <div className="search-panel-heading">
             <div>
-              <p className="eyebrow muted-eyebrow">{t(language, 'spotSearch')}</p>
               <h1 id="search-title">{t(language, 'findSpot')}</h1>
+              <p className="search-panel-intro">{t(language, 'spotDiscoveryIntro')}</p>
             </div>
             <span className="planner-mark" aria-hidden="true"><Search size={23} /></span>
           </div>
@@ -804,40 +984,91 @@ function App() {
             <input id="keyword-input" value={keywordQuery} onChange={(event) => setKeywordQuery(event.target.value)} placeholder={t(language, 'keywordPlaceholder')} />
           </div>
 
-          <label className="spot-area-filter" htmlFor="spot-area-select"><span><MapPin size={17} /> {t(language, 'area')}</span>
-            <select id="spot-area-select" value={spotArea} onChange={(event) => setSpotArea(event.target.value as CityId | 'all')}>
-              <option value="all">{t(language, 'allAreas')}</option>
-              {Object.keys(cityNames).map((id) => <option key={id} value={id}>{cityLabel(language, id)}</option>)}
-            </select>
-          </label>
+          <div className="spot-filter-options-card">
+            <label className="spot-area-filter" htmlFor="spot-area-select"><span><MapPin size={17} /> {t(language, 'area')}</span>
+              <select id="spot-area-select" value={spotArea} onChange={(event) => setSpotArea(event.target.value as CityId | 'all')}>
+                <option value="all">{t(language, 'allAreas')}</option>
+                {Object.keys(cityNames).map((id) => <option key={id} value={id}>{cityLabel(language, id)}</option>)}
+              </select>
+            </label>
 
-          <fieldset className="genre-fieldset">
-            <legend>{t(language, 'addSearchCondition')} <span>{t(language, 'genreInterest')}</span></legend>
-            <div className="genre-options">
-              {genres.map((item) => {
-                const Icon = item === '歴史・文化' ? Landmark : item === '自然' ? Leaf : item === '温泉' ? Waves : item === 'グルメ' ? UtensilsCrossed : Compass
-                return (
-                  <button key={item} type="button" className={genre === item ? 'genre-choice selected' : 'genre-choice'} onClick={() => setGenre(item)} aria-pressed={genre === item}>
-                    <span className="genre-icon"><Icon size={19} /></span>
-                    <span>{genreLabel(language, item === '指定なし' ? 'おまかせ' : item)}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </fieldset>
+            <fieldset className="genre-fieldset">
+              <legend>{t(language, 'addSearchCondition')} <span>{t(language, 'genreInterest')}</span></legend>
+              <div className="genre-options">
+                {genres.map((item) => {
+                  const Icon = item === '歴史・文化' ? Landmark : item === '自然' ? Leaf : item === '温泉' ? Waves : item === 'グルメ' ? UtensilsCrossed : Compass
+                  return (
+                    <button key={item} type="button" className={genre === item ? 'genre-choice selected' : 'genre-choice'} onClick={() => setGenre(item)} aria-pressed={genre === item}>
+                      <span className="genre-icon"><Icon size={19} /></span>
+                      <span>{genreLabel(language, item === '指定なし' ? 'おまかせ' : item)}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </fieldset>
+          </div>
 
           <p className="search-footnote">{t(language, 'searchFootnote')}</p>
         </section>
         )}
 
         {view !== 'home' && (
-        <section className="content-panel" aria-live="polite">
-          {!selectedSpot && <div className={view === 'mypage' ? 'section-heading my-page-heading' : 'section-heading'}>
+        <section className={`content-panel${view === 'spots' && !selectedSpot ? ' spots-panel' : ''}${view === 'mypage' ? ' mypage-panel' : ''}${view === 'favorites' && !selectedSpot ? ' favorites-panel' : ''}`} aria-live="polite">
+          {!selectedSpot && <div className={view === 'mypage' ? 'section-heading my-page-heading' : view === 'spots' ? 'section-heading spot-list-heading' : 'section-heading'}>
             <div>
-              <p className="eyebrow muted-eyebrow">{view === 'spots' ? t(language, 'spotSearch') : view === 'favorites' ? t(language, 'savedSpots') : view === 'mypage' ? t(language, 'mypage') : view === 'manage' ? 'スポット管理' : t(language, 'recommendations')}</p>
-              <h2>{view === 'spots' ? t(language, 'sightseeingSpots') : view === 'favorites' ? t(language, 'favorites') : view === 'mypage' ? t(language, 'mypage') : view === 'manage' ? 'スポット管理' : `${cityLabel(language, city)} ${t(language, 'recommendations')}`}</h2>
+              {view !== 'favorites' && <p className="eyebrow muted-eyebrow">{view === 'spots' ? t(language, 'spotSearch') : view === 'mypage' ? t(language, 'mypage') : view === 'manage' ? 'スポット管理' : t(language, 'recommendations')}</p>}
+              <h2>{view === 'favorites' && <Heart className="favorites-heading-heart" size={20} aria-hidden="true" />}{view === 'spots' ? t(language, 'sightseeingSpots') : view === 'favorites' ? t(language, 'favorites') : view === 'mypage' ? t(language, 'mypage') : view === 'manage' ? 'スポット管理' : `${cityLabel(language, city)} ${t(language, 'recommendations')}`}</h2>
             </div>
-            {view !== 'mypage' && view !== 'manage' && (
+            {view === 'favorites' ? (
+              <div className="favorites-heading-tools">
+                <span className="result-count">{favorites.length}<span> {t(language, 'count')}</span></span>
+                <div className="favorites-settings-anchor" ref={favoriteSettingsAnchorRef}>
+                  <button
+                    className="favorites-settings-trigger"
+                    type="button"
+                    ref={favoriteSettingsButtonRef}
+                    aria-haspopup="dialog"
+                    aria-expanded={favoriteSettingsOpen}
+                    aria-controls="favorites-settings-popover"
+                    onClick={() => setFavoriteSettingsOpen((open) => { const nextOpen = !open; if (nextOpen) setLanguageMenuOpen(false); return nextOpen })}
+                  >
+                    <SlidersHorizontal size={17} aria-hidden="true" />
+                    <span>{t(language, 'favoriteSettings')}</span>
+                    <ChevronDown className={favoriteSettingsOpen ? 'is-open' : ''} size={16} aria-hidden="true" />
+                  </button>
+                  {favoriteSettingsOpen && <>
+                    <div className="favorites-settings-backdrop" role="presentation" onClick={closeFavoriteSettings} />
+                    <div className="favorites-settings-popover" id="favorites-settings-popover" role="dialog" aria-label={t(language, 'favoriteSettings')}>
+                      <section className="favorites-settings-section favorites-view-settings" aria-labelledby="favorite-view-title">
+                        <h3 id="favorite-view-title">{t(language, 'favoriteDisplayMode')}</h3>
+                        <div className="favorites-settings-options" role="group" aria-label={t(language, 'favoriteDisplayMode')}>
+                          <button type="button" className={favoriteDisplayMode === 'cards' ? 'is-selected' : ''} aria-pressed={favoriteDisplayMode === 'cards'} onClick={() => setFavoriteDisplayMode('cards')}>
+                            <LayoutGrid size={19} aria-hidden="true" /><span>{t(language, 'favoriteCardView')}</span>
+                          </button>
+                          <button type="button" className={favoriteDisplayMode === 'list' ? 'is-selected' : ''} aria-pressed={favoriteDisplayMode === 'list'} onClick={() => setFavoriteDisplayMode('list')}>
+                            <List size={19} aria-hidden="true" /><span>{t(language, 'favoriteListView')}</span>
+                          </button>
+                        </div>
+                      </section>
+                      <section className="favorites-settings-section favorites-sort-settings" aria-labelledby="favorite-sort-title">
+                        <h3 id="favorite-sort-title">{t(language, 'favoriteSort')}</h3>
+                        <div className="favorites-settings-options" role="group" aria-label={t(language, 'favoriteSort')}>
+                          {(['newest', 'oldest', 'name'] as const).map((sortMode) => {
+                            const labelKey = sortMode === 'newest' ? 'favoriteSortNewest' : sortMode === 'oldest' ? 'favoriteSortOldest' : 'favoriteSortName'
+                            return <button key={sortMode} type="button" className={favoriteSortMode === sortMode ? 'is-selected' : ''} aria-pressed={favoriteSortMode === sortMode} onClick={() => setFavoriteSortMode(sortMode)}>
+                              <span>{t(language, labelKey)}</span>
+                            </button>
+                          })}
+                        </div>
+                      </section>
+                      <div className="favorites-settings-footer">
+                        <button className="favorites-settings-done" type="button" onClick={closeFavoriteSettings}><X size={17} aria-hidden="true" />{t(language, 'favoriteSettingsDone')}</button>
+                      </div>
+                    </div>
+                  </>}
+                </div>
+              </div>
+            ) : view !== 'mypage' && view !== 'manage' && (
               <span className="result-count">{visibleSpots.length}<span> {t(language, 'count')}</span></span>
             )}
           </div>}
@@ -850,6 +1081,7 @@ function App() {
               storageError={spotStorageError}
               onSaveSpot={saveSpot}
               onDeleteSpot={deleteSpot}
+              initialSection={managerInitialSection}
               onRestoreData={(backup) => {
                 const result = restoreBackup(backup, window.localStorage, {
                   spots: spotStorageKey,
@@ -873,7 +1105,8 @@ function App() {
               genre={genre}
               favoriteCount={favorites.length}
               onOpenFavorites={() => setView('favorites')}
-              onOpenSpotManager={() => { setView('manage'); setSelectedId(null) }}
+              onOpenDataManagement={() => { setManagerInitialSection('backup'); setView('manage'); setSelectedId(null) }}
+              onOpenSpotManager={() => { setManagerInitialSection('spots'); setView('manage'); setSelectedId(null) }}
               spots={spots}
               visitRecords={visitRecords}
               language={language}
@@ -909,8 +1142,8 @@ function App() {
                   swipeStartX.current = null
                 }}
               >
-                <img src={displayedPhoto} alt={language === 'en' ? `${selectedDisplaySpot?.name} photo ${selectedPhotoIndex + 1}` : `${selectedSpot.name}の写真 ${selectedPhotoIndex + 1}`} onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
-                <span className="image-label">{t(language, 'imageLabel')}</span>
+                {displayedPhoto ? <img src={displayedPhoto} alt={language === 'en' ? `${selectedDisplaySpot?.name} photo ${selectedPhotoIndex + 1}` : `${selectedSpot.name}の写真 ${selectedPhotoIndex + 1}`} onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} /> : <PhotoPlaceholder language={language} />}
+                {displayedPhoto && <span className="image-label">{t(language, getPhotoAttribution(selectedSpot.id, displayedPhoto) ? 'onSitePhoto' : 'registeredPhoto')}</span>}
                 {selectedPhotos.length > 1 && (
                   <>
                     <button className="gallery-arrow gallery-previous" type="button" aria-label={t(language, 'previousPhoto')} onClick={() => changeSpotPhoto(-1)}><ChevronLeft size={20} /></button>
@@ -922,6 +1155,7 @@ function App() {
                   <Heart size={19} fill={favorites.includes(selectedSpot.id) ? 'currentColor' : 'none'} />
                 </button>
               </div>
+              {displayedPhoto && <PhotoInfoDisclosure spotId={selectedSpot.id} image={displayedPhoto} language={language} />}
               {selectedPhotos.length > 1 && (
                 <div className="detail-gallery-thumbnails" aria-label={t(language, 'photoList')}>
                   {selectedPhotos.map((photo, index) => (
@@ -1018,10 +1252,10 @@ function App() {
             </article>
           ) : visibleSpots.length ? (
             <>
-              <p className="results-caption">{t(language, 'resultCaption')}</p>
-              <div className="spot-grid">
+              {view !== 'favorites' && <p className="results-caption">{t(language, 'resultCaption')}</p>}
+              <div className={`spot-grid${view === 'favorites' ? ` favorites-grid favorites-grid-${favoriteDisplayMode}` : ''}`}>
                 {visibleSpots.map((spot, index) => (
-                  <SpotCard key={spot.id} spot={spot} index={index} favorite={favorites.includes(spot.id)} genre={genre} language={language} onFavorite={toggleFavorite} onOpen={openSpot} />
+                  <SpotCard key={spot.id} spot={spot} index={index} favorite={favorites.includes(spot.id)} genre={genre} language={language} isFavoriteView={view === 'favorites'} onFavorite={toggleFavorite} onOpen={openSpot} />
                 ))}
               </div>
             </>
@@ -1036,7 +1270,7 @@ function App() {
             </div>
           )}
 
-          <footer className="content-footer"><span>やまぐち＋1</span><span>{t(language, 'appTagline')}</span></footer>
+          {(view !== 'favorites' || selectedSpot) && <footer className="content-footer"><span>やまぐち＋1</span><span>{t(language, 'appTagline')}</span></footer>}
         </section>
         )}
       </main>
@@ -1097,7 +1331,7 @@ function SupportPreferencesSettings({ language, savedPreferences, onSave }: { la
       <button className="travel-support-settings-toggle" type="button" aria-expanded={expanded} aria-controls="travel-support-settings-panel" onClick={() => setExpanded((current) => !current)}>
         <span className="travel-support-settings-toggle-content">
           <span className="travel-support-settings-toggle-top">
-            <span className="travel-support-settings-heading"><strong>{t(language, 'supportSettingsTitle')}</strong><small>{t(language, 'supportSettingsHint')}</small></span>
+            <span className="travel-support-settings-heading"><span className="travel-support-settings-icon"><Compass size={19} aria-hidden="true" /></span><span className="travel-support-settings-heading-copy"><strong>{t(language, 'supportSettingsTitle')}</strong><small>{t(language, 'supportSettingsHint')}</small></span></span>
             <span className="travel-support-settings-summary">{savedPreferences.length ? formatMessage(language, 'supportItemsSaved', { n: savedPreferences.length }) : t(language, 'supportNotSet')}</span>
           </span>
           {savedPreferences.length > 0 && <span className="travel-support-saved-tags" aria-label={t(language, 'supportSavedConditions')}>
@@ -1137,44 +1371,48 @@ function SupportPreferencesSettings({ language, savedPreferences, onSave }: { la
   )
 }
 
-function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFavorites, onOpenSpotManager, spots, visitRecords, onOpenSpot, onRemoveVisit, language, savedSupportPreferences, onSaveSupportPreferences }: { origin: string; cityName: string; duration: number; genre: Genre | '指定なし'; favoriteCount: number; onOpenFavorites: () => void; onOpenSpotManager: () => void; spots: Spot[]; visitRecords: VisitRecord[]; onOpenSpot: (spotId: string) => void; onRemoveVisit: (spotId: string) => void; language: Language; savedSupportPreferences: FacilityKey[]; onSaveSupportPreferences: (preferences: FacilityKey[]) => boolean; onLanguageChange: (language: Language) => void }) {
+function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFavorites, onOpenDataManagement, onOpenSpotManager, spots, visitRecords, onOpenSpot, onRemoveVisit, language, savedSupportPreferences, onSaveSupportPreferences }: { origin: string; cityName: string; duration: number; genre: Genre | '指定なし'; favoriteCount: number; onOpenFavorites: () => void; onOpenDataManagement: () => void; onOpenSpotManager: () => void; spots: Spot[]; visitRecords: VisitRecord[]; onOpenSpot: (spotId: string) => void; onRemoveVisit: (spotId: string) => void; language: Language; savedSupportPreferences: FacilityKey[]; onSaveSupportPreferences: (preferences: FacilityKey[]) => boolean; onLanguageChange: (language: Language) => void }) {
   const durationLabel = duration < 60 ? language === 'en' ? `${duration} min` : `${duration}分ほど` : language === 'en' ? `${duration / 60} ${duration === 60 ? 'hour' : 'hours'}` : `${duration / 60}時間ほど`
+  const visitRecordsRef = useRef<HTMLDivElement | null>(null)
+  const openVisitRecords = () => visitRecordsRef.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' })
 
   return (
     <div className="my-page">
       <section className="my-profile">
         <span className="profile-avatar"><UserRound size={24} /></span>
-        <div>
-          <h3>{t(language, 'guest')}</h3>
-          <p>{t(language, 'localRecords')}</p>
+        <div className="my-profile-intro">
+          <h3>{t(language, 'yourYamaguchiTrip')}</h3>
+          <p>{t(language, 'travelMemoriesTagline')}</p>
         </div>
         <div className="my-profile-stats" aria-label={t(language, 'savedCount')}>
-          <span><strong>{favoriteCount}</strong>{t(language, 'favorites')}</span>
-          <span><strong>{visitRecords.length}</strong>{t(language, 'visitCount')}</span>
+          <button type="button" onClick={onOpenFavorites} aria-label={formatMessage(language, 'favoriteCountLabel', { n: favoriteCount })}>
+            <Heart size={18} aria-hidden="true" /><strong>{favoriteCount}</strong><span>{t(language, 'favorites')}</span>
+          </button>
+          <button type="button" onClick={openVisitRecords} aria-label={formatMessage(language, 'visitedSpotsCountLabel', { n: visitRecords.length })}>
+            <MapPin size={18} aria-hidden="true" /><strong>{visitRecords.length}</strong><span>{t(language, 'visitedSpots')}</span>
+          </button>
         </div>
       </section>
-
-      <button className="my-page-link" onClick={onOpenFavorites}>
-        <span className="my-page-link-icon"><Heart size={19} /></span>
-        <span className="my-page-link-copy"><strong>{t(language, 'favoriteSpots')}</strong><small>{t(language, 'viewSavedPlaces')}</small></span>
-        <span className="my-page-favorite-count">{favoriteCount}</span>
-        <ArrowRight size={17} />
-      </button>
-
-      <button className="my-page-link" onClick={onOpenSpotManager}>
-        <span className="my-page-link-icon"><ListPlus size={19} /></span>
-        <span className="my-page-link-copy"><strong>{t(language, 'spotManagement')}</strong><small>{t(language, 'spotManagementHint')}</small></span>
-        <span className="my-page-favorite-count">{spots.length}</span>
-        <ArrowRight size={17} />
-      </button>
 
       <SupportPreferencesSettings language={language} savedPreferences={savedSupportPreferences} onSave={onSaveSupportPreferences} />
 
       <section className="travel-records">
-        <div className="settings-heading">
-          <div><h3>{t(language, 'travelRecords')}</h3></div>
-          <span className="record-count">{visitRecords.length}</span>
+        <div className="my-page-section-heading">
+          <h3>{t(language, 'myPageTravelRecords')}</h3>
         </div>
+        <div className="my-page-action-list">
+          <button className="my-page-action-row" type="button" onClick={onOpenFavorites}>
+            <span className="my-page-action-icon"><Heart size={19} aria-hidden="true" /></span>
+            <span className="my-page-action-copy"><strong>{t(language, 'favoriteSpots')}</strong><small>{t(language, 'viewSavedPlaces')}</small></span>
+            <span className="my-page-action-count">{favoriteCount}</span><ArrowRight size={18} aria-hidden="true" />
+          </button>
+          <button className="my-page-action-row" type="button" onClick={openVisitRecords}>
+            <span className="my-page-action-icon"><MapPin size={19} aria-hidden="true" /></span>
+            <span className="my-page-action-copy"><strong>{t(language, 'visitedSpots')}</strong><small>{t(language, 'travelRecords')}</small></span>
+            <span className="my-page-action-count">{visitRecords.length}</span><ArrowRight size={18} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="my-page-visit-records" ref={visitRecordsRef} id="my-visit-records">
         {visitRecords.length ? (
           <div className="travel-record-list">
             {visitRecords.map((record) => {
@@ -1199,6 +1437,7 @@ function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFa
         ) : (
           <p className="travel-record-empty">{t(language, 'noTravelRecords')}</p>
         )}
+        </div>
       </section>
 
       <section className="travel-settings">
@@ -1212,6 +1451,22 @@ function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFa
           <div><dt>{t(language, 'availableTime')}</dt><dd>{durationLabel}</dd></div>
           <div><dt>{t(language, 'genre')}</dt><dd>{genreLabel(language, genre === '指定なし' ? 'おまかせ' : genre)}</dd></div>
         </dl>
+      </section>
+
+      <section className="my-page-other" aria-labelledby="my-page-other-title">
+        <div className="my-page-section-heading"><h3 id="my-page-other-title">{t(language, 'other')}</h3></div>
+        <div className="my-page-other-card">
+          <button className="my-page-action-row" type="button" onClick={onOpenDataManagement}>
+            <span className="my-page-action-icon"><Save size={19} aria-hidden="true" /></span>
+            <span className="my-page-action-copy"><strong>{t(language, 'dataManagement')}</strong><small>{t(language, 'backupRestoreHint')}</small></span>
+            <ArrowRight size={18} aria-hidden="true" />
+          </button>
+          <button className="my-page-action-row" type="button" onClick={onOpenSpotManager}>
+            <span className="my-page-action-icon"><ListPlus size={19} aria-hidden="true" /></span>
+            <span className="my-page-action-copy"><strong>{t(language, 'spotManagement')}</strong><small>{t(language, 'spotManagementHint')}</small></span>
+            <span className="my-page-action-count">{spots.length}</span><ArrowRight size={18} aria-hidden="true" />
+          </button>
+        </div>
       </section>
 
       <p className="my-page-note">{t(language, 'localStorageNote')}</p>
@@ -1259,10 +1514,23 @@ function spotToDraft(spot: Spot): SpotDraft {
   }
 }
 
-function SpotManager({ spots, favorites, visits, storageError, onSaveSpot, onDeleteSpot, onRestoreData, onBack }: { spots: Spot[]; favorites: string[]; visits: VisitRecord[]; storageError: boolean; onSaveSpot: (spot: Spot) => boolean; onDeleteSpot: (spotId: string) => boolean; onRestoreData: (backup: BackupPreview['backup']) => { ok: boolean; rollbackSucceeded: boolean }; onBack: () => void }) {
+function SpotManager({ spots, favorites, visits, storageError, initialSection, onSaveSpot, onDeleteSpot, onRestoreData, onBack }: { spots: Spot[]; favorites: string[]; visits: VisitRecord[]; storageError: boolean; initialSection: 'backup' | 'spots'; onSaveSpot: (spot: Spot) => boolean; onDeleteSpot: (spotId: string) => boolean; onRestoreData: (backup: BackupPreview['backup']) => { ok: boolean; rollbackSucceeded: boolean }; onBack: () => void }) {
   const [form, setForm] = useState<{ id: string | null; draft: SpotDraft } | null>(null)
   const [notice, setNotice] = useState('')
   const [restorePreview, setRestorePreview] = useState<BackupPreview | null>(null)
+  const didInitialScroll = useRef(false)
+
+  useLayoutEffect(() => {
+    if (didInitialScroll.current) return
+    didInitialScroll.current = true
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(initialSection === 'backup' ? 'manager-backup' : 'managed-spots-list')?.scrollIntoView({
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+        block: 'start',
+      })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [initialSection])
 
   function exportBackup() {
     try {
@@ -1483,7 +1751,7 @@ function SpotManager({ spots, favorites, visits, storageError, onSaveSpot, onDel
       {storageError && <p className="manager-notice is-error" role="alert">保存容量が不足しているため変更を保存できません。写真を小さくするか、不要なスポットを削除してください。</p>}
       {notice && <p className="manager-notice" role="status">{notice}</p>}
 
-      <section className="manager-backup" aria-labelledby="manager-backup-title">
+      <section className="manager-backup" id="manager-backup" aria-labelledby="manager-backup-title">
         <div>
           <h3 id="manager-backup-title">バックアップ</h3>
           <p>スポット・写真・お気に入り・訪問記録をこの端末へJSON保存します。クラウドには保存しません。</p>
@@ -1606,6 +1874,7 @@ function SpotManager({ spots, favorites, visits, storageError, onSaveSpot, onDel
               ) : (
                 <div className="spot-editor-placeholder"><ImagePlus size={22} /> メイン画像を追加</div>
               )}
+              {form.id && <PhotoCredit spotId={form.id} image={form.draft.image} language="ja" />}
             </div>
             <div className="spot-editor-field is-wide">
               <span>追加写真 <small>{form.draft.gallery.length}枚</small></span>
@@ -1638,7 +1907,7 @@ function SpotManager({ spots, favorites, visits, storageError, onSaveSpot, onDel
         </form>
       )}
 
-      <div className="managed-spots-list">
+      <div className="managed-spots-list" id="managed-spots-list">
         {spots.length ? spots.map((spot) => (
           <article className="managed-spot" key={spot.id}>
             {spot.image ? (
@@ -1650,6 +1919,7 @@ function SpotManager({ spots, favorites, visits, storageError, onSaveSpot, onDel
               <strong>{spot.name}</strong>
               <small>{spot.cityName} ・ {spot.genre} ・ 約{spot.stayMinutes}分</small>
               <span>{spot.summary}</span>
+              <PhotoCredit spotId={spot.id} image={spot.image} language="ja" />
             </div>
             <div className="managed-spot-actions">
               <button className="manager-icon-button" type="button" aria-label={`${spot.name}を編集`} title="編集" onClick={() => startEdit(spot)}><Pencil size={17} /></button>
@@ -1665,26 +1935,37 @@ function SpotManager({ spots, favorites, visits, storageError, onSaveSpot, onDel
   )
 }
 
-function SpotCard({ spot, index, favorite, genre, itinerary, language, onFavorite, onOpen }: { spot: Spot; index: number; favorite: boolean; genre: Genre | '指定なし'; itinerary?: ItinerarySuggestion; language: Language; onFavorite: (id: string) => void; onOpen: (id: string) => void }) {
+function SpotCard({ spot, index, favorite, genre, itinerary, language, isFavoriteView = false, onFavorite, onOpen }: { spot: Spot; index: number; favorite: boolean; genre: Genre | '指定なし'; itinerary?: ItinerarySuggestion; language: Language; isFavoriteView?: boolean; onFavorite: (id: string) => void; onOpen: (id: string) => void }) {
   const displaySpot = localizeSpot(spot, language)
   const reason = language === 'en'
     ? genre !== '指定なし' && spot.genre === genre ? 'Matches category' : spot.localPick ? 'Local pick (demo)' : 'In this area'
     : genre !== '指定なし' && spot.genre === genre ? '選択ジャンルと一致' : spot.localPick ? '地域おすすめ（試作）' : 'エリア内の候補'
 
   return (
-    <article className="spot-card" style={{ animationDelay: `${index * 70}ms` }}>
+    <article className={`spot-card${isFavoriteView ? ' favorite-card' : ''}`} style={{ animationDelay: `${index * 70}ms` }}>
       <div className="spot-card-main-content">
         <div className="spot-card-photo">
           <span className={`spot-image image-tone-${spot.imageTone}`}>
-            <img src={spot.image} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
-            <span className="image-label">{t(language, 'imageLabel')}</span>
-            <span className="image-city">{displaySpot.cityName}</span>
+            {spot.image ? <img src={spot.image} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} /> : <PhotoPlaceholder language={language} />}
+            {spot.image && <span className="image-label">{t(language, getPhotoAttribution(spot.id, spot.image) ? 'onSitePhoto' : 'registeredPhoto')}</span>}
+            {!isFavoriteView && <span className="image-city">{displaySpot.cityName}</span>}
           </span>
         </div>
         <div className="card-copy">
-          <div className="spot-meta"><span>{displaySpot.genre}</span><span><Timer size={13} aria-hidden="true" /> {formatMessage(language, 'stayApprox', { n: itinerary?.stayMinutes ?? spot.stayMinutes })}</span></div>
-          <p className="recommendation-reason"><Sparkles size={12} aria-hidden="true" /> {reason}</p>
-          <div className="card-title-row"><strong className="spot-title">{displaySpot.name}</strong></div>
+          {isFavoriteView ? (
+            <>
+              <div className="card-title-row"><strong className="spot-title">{displaySpot.name}</strong></div>
+              <div className="favorite-card-meta"><span>{displaySpot.cityName}</span><span>{displaySpot.genre}</span></div>
+              <PhotoInfoDisclosure spotId={spot.id} image={spot.image} language={language} />
+            </>
+          ) : (
+            <>
+              <div className="spot-meta"><span>{displaySpot.genre}</span><span><Timer size={13} aria-hidden="true" /> {formatMessage(language, 'stayApprox', { n: itinerary?.stayMinutes ?? spot.stayMinutes })}</span></div>
+              <p className="recommendation-reason"><Sparkles size={12} aria-hidden="true" /> {reason}</p>
+              <div className="card-title-row"><strong className="spot-title">{displaySpot.name}</strong></div>
+              <PhotoInfoDisclosure spotId={spot.id} image={spot.image} language={language} />
+            </>
+          )}
           {itinerary && (
             <div className="itinerary-details">
               <div><span>{language === 'en' ? 'From start' : '出発地から'}</span><strong>{itinerary.outboundMinutes} {t(language, 'minutes')}</strong></div>
@@ -1700,8 +1981,8 @@ function SpotCard({ spot, index, favorite, genre, itinerary, language, onFavorit
               <p>{itinerary.reason} {language === 'en' ? `The recommended ${itinerary.recommendedStayMinutes} min stay is adjusted for a ${paceLabel(language, itinerary.pace).toLowerCase()} pace.` : `推奨${itinerary.recommendedStayMinutes}分を${paceLabel(language, itinerary.pace)}の設定で調整しています。`}</p>
             </div>
           )}
-          <p className="card-summary">{displaySpot.summary}</p>
-          <span className="card-open">{language === 'en' ? 'View details' : '詳細を見る'} <ArrowRight size={15} aria-hidden="true" /></span>
+          {!isFavoriteView && <p className="card-summary">{displaySpot.summary}</p>}
+          {!isFavoriteView && <span className="card-open">{language === 'en' ? 'View details' : '詳細を見る'} <ArrowRight size={15} aria-hidden="true" /></span>}
         </div>
       </div>
       <button className="spot-card-open-overlay" type="button" aria-label={language === 'en' ? `View details for ${displaySpot.name}` : `${spot.name}の詳細を見る`} onClick={() => onOpen(spot.id)} />
@@ -1715,11 +1996,14 @@ function SpotCard({ spot, index, favorite, genre, itinerary, language, onFavorit
 function SpotRow({ spot, language, onOpen }: { spot: Spot; language: Language; onOpen: (id: string) => void }) {
   const displaySpot = localizeSpot(spot, language)
   return (
-    <button className="related-row" onClick={() => onOpen(spot.id)}>
-      <span className={`related-thumb image-tone-${spot.imageTone}`}><img src={spot.image} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} /></span>
-      <span className="related-row-copy"><strong>{displaySpot.name}</strong><small>{displaySpot.cityName} ・ {displaySpot.genre} ・ {formatMessage(language, 'stayApprox', { n: spot.stayMinutes })}</small></span>
-      <ArrowRight size={17} />
-    </button>
+    <div className="related-row-wrap">
+      <button className="related-row" onClick={() => onOpen(spot.id)}>
+        <span className={`related-thumb image-tone-${spot.imageTone}`}>{spot.image ? <img src={spot.image} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} /> : <PhotoPlaceholder language={language} />}</span>
+        <span className="related-row-copy"><strong>{displaySpot.name}</strong><small>{displaySpot.cityName} ・ {displaySpot.genre} ・ {formatMessage(language, 'stayApprox', { n: spot.stayMinutes })}</small></span>
+        <ArrowRight size={17} />
+      </button>
+      <PhotoInfoDisclosure spotId={spot.id} image={spot.image} language={language} />
+    </div>
   )
 }
 
