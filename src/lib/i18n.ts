@@ -32,7 +32,7 @@ const messages = {
     excludedReasons: '候補を除外した理由', conditionResultsReasons: '候補にならなかったスポットの理由',
     spotSearch: 'スポット検索', findSpot: '行きたいスポットを探す', spotDiscoveryIntro: '山口の魅力を、もっと見つけよう。', keywordSearch: 'キーワード検索', keywordPlaceholder: '例：ドライブ, カフェ, 温泉, 海鮮', area: 'エリア', allAreas: 'すべてのエリア',
     addSearchCondition: '検索条件を追加', genreInterest: '興味のあるジャンル', any: 'おまかせ', searchFootnote: '検索条件を選ぶと一覧が更新されます。営業時間・料金はお出かけ前に公式情報をご確認ください。',
-    savedSpots: '保存したスポット', spotDetail: 'スポット詳細', sightseeingSpots: '観光スポット', recommendations: 'おすすめ', count: '件', listBack: '一覧に戻る',
+    savedSpots: '保存したスポット', spotDetail: 'スポット詳細', sightseeingSpots: '観光スポット', recommendations: 'おすすめ', count: '件', listBack: '一覧に戻る', backToMyPage: 'マイページに戻る',
     previousPhoto: '前の写真', nextPhoto: '次の写真', photoList: '写真一覧', showPhoto: '写真 {n} を表示', favoriteAdd: 'お気に入りに追加', favoriteRemove: 'お気に入りを解除',
     imageLabel: 'イメージ写真', stayApprox: '約{n}分', openingHours: '営業時間', closedDays: '休業日', price: '料金・予算', address: '住所',
     facilityInfo: '設備・バリアフリー情報', checkingFacilities: '設備・バリアフリー情報は現在確認中です', noConfirmedFacility: '「あり」と確認された設備はありません。',
@@ -77,7 +77,7 @@ const messages = {
     excludedReasons: 'Why places were excluded', conditionResultsReasons: 'Why other places were excluded',
     spotSearch: 'Search places', findSpot: 'Find a place to visit', spotDiscoveryIntro: 'Discover more of Yamaguchi.', keywordSearch: 'Search by keyword', keywordPlaceholder: 'e.g. drive, cafe, hot spring, seafood', area: 'Area', allAreas: 'All areas',
     addSearchCondition: 'More filters', genreInterest: 'Interests', any: 'Any', searchFootnote: 'The list updates when you choose filters. Check official sources for current hours and prices before visiting.',
-    savedSpots: 'Saved places', spotDetail: 'Place details', sightseeingSpots: 'Places to visit', recommendations: 'Recommendations', count: 'places', listBack: 'Back to list',
+    savedSpots: 'Saved places', spotDetail: 'Place details', sightseeingSpots: 'Places to visit', recommendations: 'Recommendations', count: 'places', listBack: 'Back to list', backToMyPage: 'Back to My Page',
     previousPhoto: 'Previous photo', nextPhoto: 'Next photo', photoList: 'Photo gallery', showPhoto: 'Show photo {n}', favoriteAdd: 'Add to favorites', favoriteRemove: 'Remove from favorites',
     imageLabel: 'Illustrative photo', stayApprox: 'About {n} min', openingHours: 'Hours', closedDays: 'Closed', price: 'Price', address: 'Address',
     facilityInfo: 'Facilities & accessibility', checkingFacilities: 'Facility and accessibility information has not yet been verified.', noConfirmedFacility: 'No facilities are confirmed as available.',
@@ -119,7 +119,12 @@ export function cityLabel(language: Language, city: string): string {
 
 export function genreLabel(language: Language, genre: string): string {
   if (language === 'ja') return genre
-  return ({ '指定なし': 'Any', '歴史・文化': 'History & culture', '自然': 'Nature', '温泉': 'Hot springs', 'グルメ': 'Food & dining' } as Record<string, string>)[genre] ?? genre
+  return ({ '指定なし': 'Any', 'おまかせ': 'Any category', '歴史・文化': 'History & culture', '自然': 'Nature', '温泉': 'Hot springs', 'グルメ': 'Food & dining' } as Record<string, string>)[genre] ?? genre
+}
+
+export function countLabel(language: Language, count: number): string {
+  if (language === 'ja') return '件'
+  return count === 1 ? 'place' : 'places'
 }
 
 export function facilityLabel(language: Language, key: FacilityKey, japanese: string): string {

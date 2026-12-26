@@ -29,6 +29,7 @@ export type Spot = {
 export type VisitRecord = {
   spotId: string
   visitedAt: string
+  memo?: string
 }
 
 export type AppBackup = {

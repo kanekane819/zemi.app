@@ -9,40 +9,150 @@ import { initialSpotFacilityInfo, migrateStoredSpotFacilityInfo } from './lib/sp
 import { migrateStoredSpotPhotos } from './lib/spotPhotoMigration'
 import { getDefaultSpotPhoto, getPhotoAttribution } from './lib/photoAttributions'
 import { calculateItinerariesForModes, defaultAirportTimeMinutes, defaultReserveMinutes, defaultTravelPace, registeredLocations, reserveMinuteChoices, reserveMinutesByPace, stayAdjustmentPercentByPace, travelPaceLabels, type ItineraryCalculation, type ItinerarySuggestion, type TransportMode, type TravelPace } from './lib/itinerary'
-import { cityLabel, facilityLabel, facilityStatusLabel, formatMessage, genreLabel, localizeFacilityNotes, localizeSpot, localizeText, paceLabel, readLanguage, t, transportLabel, type Language } from './lib/i18n'
+import { cityLabel, countLabel, facilityLabel, facilityStatusLabel, formatMessage, genreLabel, localizeFacilityNotes, localizeSpot, localizeText, paceLabel, readLanguage, t, transportLabel, type Language } from './lib/i18n'
 import './App.css'
 
-type View = 'home' | 'spots' | 'favorites' | 'mypage' | 'manage'
+type View = 'home' | 'spots' | 'favorites' | 'mypage' | 'visits' | 'manage'
 type FavoriteDisplayMode = 'cards' | 'list'
 type FavoriteSortMode = 'newest' | 'oldest' | 'name'
-type DetailDisclosureKey = 'photo' | 'facility' | 'source'
+type DetailDisclosureKey = 'photo' | 'facility' | 'source' | 'homePhoto' | 'airport' | 'support'
 type DetailDisclosureState = Record<DetailDisclosureKey, boolean>
-const closedDetailDisclosureState: DetailDisclosureState = { photo: false, facility: false, source: false }
-type AppScreen = { view: View; searchSubmitted: boolean; selectedId: string | null; itinerarySearchOpen: boolean; scrollY: number; detailDisclosures: DetailDisclosureState }
+const closedDetailDisclosureState: DetailDisclosureState = { photo: false, facility: false, source: false, homePhoto: false, airport: false, support: false }
+type SearchConditions = {
+  originLocationId: string
+  destinationLocationId: string
+  city: CityId
+  transportModes: TransportMode[]
+  spotArea: CityId | 'all'
+  duration: number
+  reserveMinutes: number
+  travelPace: TravelPace
+  facilityRequirements: FacilityKey[]
+  includeArrivalPreparation: boolean
+  arrivalPreparationMinutes: number
+  includeBoardingPreparation: boolean
+  boardingPreparationMinutes: number
+  includeRentalCarReturn: boolean
+  rentalCarReturnMinutes: number
+  genre: Genre | '指定なし'
+  keywordQuery: string
+}
+type AppScreen = {
+  view: View
+  searchSubmitted: boolean
+  selectedId: string | null
+  itinerarySearchOpen: boolean
+  scrollY: number
+  detailDisclosures: DetailDisclosureState
+  searchConditions?: SearchConditions
+  selectedPhotoIndex?: number
+  showMorePairs?: boolean
+  visitsReturnScrollY?: number
+  favoritesReturnScrollY?: number
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function readSearchConditions(value: unknown): SearchConditions | undefined {
+  if (!isRecord(value)) return undefined
+  const validCity = (candidate: unknown): candidate is CityId => typeof candidate === 'string' && candidate in cityNames
+  const validLocation = (candidate: unknown): candidate is string => typeof candidate === 'string' && registeredLocations.some((location) => location.id === candidate)
+  const safeMinutes = (candidate: unknown, fallback: number) => typeof candidate === 'number' && Number.isInteger(candidate) && candidate >= 0 && candidate <= 1440 ? candidate : fallback
+  const modes: TransportMode[] = ['car', 'bus', 'train', 'taxi', 'walk', 'bicycle']
+  const areas: Array<CityId | 'all'> = ['all', 'yamaguchi', 'mine', 'nagato', 'shimonoseki']
+  const paces: TravelPace[] = ['relaxed', 'standard', 'brisk']
+  const facilityKeys = facilityDefinitions.map(({ key }) => key)
+  const defaultOrigin = 'yamaguchi-ube-airport'
+  const defaultDestination = 'shin-yamaguchi-station'
+
+  return {
+    originLocationId: validLocation(value.originLocationId) ? value.originLocationId : defaultOrigin,
+    destinationLocationId: validLocation(value.destinationLocationId) ? value.destinationLocationId : defaultDestination,
+    city: validCity(value.city) ? value.city : 'yamaguchi',
+    transportModes: Array.isArray(value.transportModes) ? value.transportModes.filter((mode): mode is TransportMode => modes.includes(mode as TransportMode)) : ['car'],
+    spotArea: areas.includes(value.spotArea as CityId | 'all') ? value.spotArea as CityId | 'all' : 'all',
+    duration: [15, 30, 60, 120, 240].includes(value.duration as number) ? value.duration as number : 120,
+    reserveMinutes: reserveMinuteChoices.some((minutes) => minutes === value.reserveMinutes) ? value.reserveMinutes as number : defaultReserveMinutes,
+    travelPace: paces.includes(value.travelPace as TravelPace) ? value.travelPace as TravelPace : defaultTravelPace,
+    facilityRequirements: Array.isArray(value.facilityRequirements) ? [...new Set(value.facilityRequirements.filter((key): key is FacilityKey => facilityKeys.includes(key as FacilityKey)))] : [],
+    includeArrivalPreparation: value.includeArrivalPreparation === true,
+    arrivalPreparationMinutes: safeMinutes(value.arrivalPreparationMinutes, defaultAirportTimeMinutes.arrivalPreparation),
+    includeBoardingPreparation: value.includeBoardingPreparation === true,
+    boardingPreparationMinutes: safeMinutes(value.boardingPreparationMinutes, defaultAirportTimeMinutes.boardingPreparation),
+    includeRentalCarReturn: value.includeRentalCarReturn === true,
+    rentalCarReturnMinutes: safeMinutes(value.rentalCarReturnMinutes, defaultAirportTimeMinutes.rentalCarReturn),
+    genre: genres.includes(value.genre as Genre | '指定なし') ? value.genre as Genre | '指定なし' : '指定なし',
+    keywordQuery: typeof value.keywordQuery === 'string' && value.keywordQuery.length <= 10000 ? value.keywordQuery : '',
+  }
+}
+
+function isReloadNavigation(): boolean {
+  const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+  return navigation?.type === 'reload'
+}
+
+function calculateItinerariesForConditions(spots: Spot[], conditions: SearchConditions, language: Language): ItineraryCalculation {
+  return calculateItinerariesForModes({
+    spots,
+    originId: conditions.originLocationId,
+    destinationId: conditions.destinationLocationId,
+    availableMinutes: conditions.duration,
+    reserveMinutes: conditions.reserveMinutes,
+    modes: conditions.transportModes,
+    pace: conditions.travelPace,
+    airportTimes: {
+      arrivalPreparationMinutes: conditions.includeArrivalPreparation ? conditions.arrivalPreparationMinutes : 0,
+      boardingPreparationMinutes: conditions.includeBoardingPreparation ? conditions.boardingPreparationMinutes : 0,
+      rentalCarReturnMinutes: conditions.includeRentalCarReturn ? conditions.rentalCarReturnMinutes : 0,
+    },
+    facilityRequirements: conditions.facilityRequirements,
+    language,
+  })
+}
 
 function readAppScreen(value: unknown): AppScreen | null {
   if (typeof value !== 'object' || value === null || !('yamaguchiPlusOne' in value)) return null
 
   const screen = value.yamaguchiPlusOne
   if (typeof screen !== 'object' || screen === null || !('view' in screen) || !('searchSubmitted' in screen) || !('selectedId' in screen)) return null
-  if (screen.view !== 'home' && screen.view !== 'spots' && screen.view !== 'discover' && screen.view !== 'favorites' && screen.view !== 'mypage' && screen.view !== 'manage') return null
+  if (screen.view !== 'home' && screen.view !== 'spots' && screen.view !== 'discover' && screen.view !== 'favorites' && screen.view !== 'mypage' && screen.view !== 'visits' && screen.view !== 'manage') return null
   if (typeof screen.searchSubmitted !== 'boolean') return null
   if (screen.selectedId !== null && typeof screen.selectedId !== 'string') return null
 
   return {
     view: screen.view === 'discover' ? 'spots' : screen.view,
     searchSubmitted: screen.searchSubmitted,
-    selectedId: screen.selectedId,
-    itinerarySearchOpen: 'itinerarySearchOpen' in screen && screen.itinerarySearchOpen === true,
-    scrollY: 'scrollY' in screen && typeof screen.scrollY === 'number' ? screen.scrollY : 0,
+    selectedId: typeof screen.selectedId === 'string' && screen.selectedId.length > 0 ? screen.selectedId : null,
+    itinerarySearchOpen: screen.view === 'home' && 'itinerarySearchOpen' in screen && screen.itinerarySearchOpen === true,
+    scrollY: 'scrollY' in screen && typeof screen.scrollY === 'number' && Number.isFinite(screen.scrollY) && screen.scrollY >= 0 ? screen.scrollY : 0,
     detailDisclosures: 'detailDisclosures' in screen && typeof screen.detailDisclosures === 'object' && screen.detailDisclosures !== null
       ? {
           photo: 'photo' in screen.detailDisclosures && screen.detailDisclosures.photo === true,
           facility: 'facility' in screen.detailDisclosures && screen.detailDisclosures.facility === true,
           source: 'source' in screen.detailDisclosures && screen.detailDisclosures.source === true,
+          homePhoto: 'homePhoto' in screen.detailDisclosures && screen.detailDisclosures.homePhoto === true,
+          airport: 'airport' in screen.detailDisclosures && screen.detailDisclosures.airport === true,
+          support: 'support' in screen.detailDisclosures && screen.detailDisclosures.support === true,
         }
       : { ...closedDetailDisclosureState },
+    searchConditions: readSearchConditions('searchConditions' in screen ? screen.searchConditions : undefined),
+    selectedPhotoIndex: 'selectedPhotoIndex' in screen && typeof screen.selectedPhotoIndex === 'number' && Number.isInteger(screen.selectedPhotoIndex) && screen.selectedPhotoIndex >= 0 ? screen.selectedPhotoIndex : 0,
+    showMorePairs: 'showMorePairs' in screen && screen.showMorePairs === true,
+    visitsReturnScrollY: 'visitsReturnScrollY' in screen && typeof screen.visitsReturnScrollY === 'number' && Number.isFinite(screen.visitsReturnScrollY) && screen.visitsReturnScrollY >= 0 ? screen.visitsReturnScrollY : undefined,
+    favoritesReturnScrollY: 'favoritesReturnScrollY' in screen && typeof screen.favoritesReturnScrollY === 'number' && Number.isFinite(screen.favoritesReturnScrollY) && screen.favoritesReturnScrollY >= 0 ? screen.favoritesReturnScrollY : undefined,
   }
+}
+
+function readReloadAppScreen(spots: Spot[]): AppScreen | null {
+  if (!isReloadNavigation()) return null
+  const screen = readAppScreen(window.history.state)
+  if (!screen || screen.view === 'manage') return null
+  if (screen.selectedId && !spots.some((spot) => spot.id === screen.selectedId)) {
+    return { ...screen, selectedId: null, detailDisclosures: { ...closedDetailDisclosureState }, selectedPhotoIndex: 0, scrollY: 0 }
+  }
+  return { ...screen, scrollY: 0 }
 }
 
 function appScreenKey(screen: AppScreen) {
@@ -193,13 +303,15 @@ function PhotoPlaceholder({ language }: { language: Language }) {
   return <div className="photo-preparing" role="img" aria-label={t(language, 'photoPreparing')}><ImagePlus size={21} aria-hidden="true" /><span>{t(language, 'photoPreparing')}</span></div>
 }
 
-function PhotoInfoDisclosure({ spotId, image, language, open, onOpenChange }: { spotId: string; image: string; language: Language; open?: boolean; onOpenChange?: (open: boolean) => void }) {
+function PhotoInfoDisclosure({ spotId, image, language, open, onOpenChange, detail = false }: { spotId: string; image: string; language: Language; open?: boolean; onOpenChange?: (open: boolean) => void; detail?: boolean }) {
   const attribution = getPhotoAttribution(spotId, image)
   if (!attribution) return null
   return (
-    <div className="photo-info-disclosure-wrap">
+    <div className={`photo-info-disclosure-wrap${detail ? ' is-detail-photo-info' : ''}`}>
       <details className="photo-info-disclosure" open={open} onToggle={onOpenChange ? (event) => onOpenChange(event.currentTarget.open) : undefined}>
-        <summary aria-label={t(language, 'photoInfo')}>{t(language, 'photoInfo')}</summary>
+        <summary aria-label={t(language, 'photoInfo')}>
+          {detail ? <><Info size={15} aria-hidden="true" /><span>{t(language, 'photoInfo')}</span><ChevronDown className="photo-info-chevron" size={15} aria-hidden="true" /></> : t(language, 'photoInfo')}
+        </summary>
         <PhotoCredit spotId={spotId} image={image} language={language} compact showSourceLink />
       </details>
       {attribution.requiredCredit && <span className="photo-required-credit-visible">{attribution.requiredCredit}</span>}
@@ -428,38 +540,42 @@ async function compressSpotPhoto(file: File): Promise<string> {
 
 function App() {
   const [language, setLanguage] = useState<Language>(() => readLanguage(window.localStorage.getItem(languageStorageKey)))
+  const [spots, setSpots] = useState<Spot[]>(readSpots)
+  const [reloadScreen] = useState<AppScreen | null>(() => readReloadAppScreen(spots))
+  const reloadConditions = reloadScreen?.searchConditions
   const [keyboardModality, setKeyboardModality] = useState(false)
   const [savedSupportPreferences, setSavedSupportPreferences] = useState<FacilityKey[]>(() => readSupportPreferences(window.localStorage))
-  const [origin, setOrigin] = useState('山口宇部空港')
-  const [originLocationId, setOriginLocationId] = useState('yamaguchi-ube-airport')
-  const [city, setCity] = useState<CityId>('yamaguchi')
-  const [destinationLocationId, setDestinationLocationId] = useState('shin-yamaguchi-station')
-  const [transportModes, setTransportModes] = useState<TransportMode[]>(['car'])
-  const [spotArea, setSpotArea] = useState<CityId | 'all'>('all')
-  const [duration, setDuration] = useState(120)
-  const [reserveMinutes, setReserveMinutes] = useState(defaultReserveMinutes)
-  const [travelPace, setTravelPace] = useState<TravelPace>(defaultTravelPace)
-  const [facilityRequirements, setFacilityRequirements] = useState<FacilityKey[]>(() => readSupportPreferences(window.localStorage))
-  const [includeArrivalPreparation, setIncludeArrivalPreparation] = useState(false)
-  const [arrivalPreparationMinutes, setArrivalPreparationMinutes] = useState<number>(defaultAirportTimeMinutes.arrivalPreparation)
-  const [includeBoardingPreparation, setIncludeBoardingPreparation] = useState(false)
-  const [boardingPreparationMinutes, setBoardingPreparationMinutes] = useState<number>(defaultAirportTimeMinutes.boardingPreparation)
-  const [includeRentalCarReturn, setIncludeRentalCarReturn] = useState(false)
-  const [rentalCarReturnMinutes, setRentalCarReturnMinutes] = useState<number>(defaultAirportTimeMinutes.rentalCarReturn)
-  const [genre, setGenre] = useState<Genre | '指定なし'>('指定なし')
-  const [view, setView] = useState<View>('home')
+  const [originLocationId, setOriginLocationId] = useState(reloadConditions?.originLocationId ?? 'yamaguchi-ube-airport')
+  const [origin, setOrigin] = useState(() => registeredLocations.find((location) => location.id === (reloadConditions?.originLocationId ?? 'yamaguchi-ube-airport'))?.name ?? '山口宇部空港')
+  const [city, setCity] = useState<CityId>(reloadConditions?.city ?? 'yamaguchi')
+  const [destinationLocationId, setDestinationLocationId] = useState(reloadConditions?.destinationLocationId ?? 'shin-yamaguchi-station')
+  const [transportModes, setTransportModes] = useState<TransportMode[]>(reloadConditions?.transportModes ?? ['car'])
+  const [spotArea, setSpotArea] = useState<CityId | 'all'>(reloadConditions?.spotArea ?? 'all')
+  const [duration, setDuration] = useState(reloadConditions?.duration ?? 120)
+  const [reserveMinutes, setReserveMinutes] = useState(reloadConditions?.reserveMinutes ?? defaultReserveMinutes)
+  const [travelPace, setTravelPace] = useState<TravelPace>(reloadConditions?.travelPace ?? defaultTravelPace)
+  const [facilityRequirements, setFacilityRequirements] = useState<FacilityKey[]>(reloadConditions?.facilityRequirements ?? readSupportPreferences(window.localStorage))
+  const [includeArrivalPreparation, setIncludeArrivalPreparation] = useState(reloadConditions?.includeArrivalPreparation ?? false)
+  const [arrivalPreparationMinutes, setArrivalPreparationMinutes] = useState<number>(reloadConditions?.arrivalPreparationMinutes ?? defaultAirportTimeMinutes.arrivalPreparation)
+  const [includeBoardingPreparation, setIncludeBoardingPreparation] = useState(reloadConditions?.includeBoardingPreparation ?? false)
+  const [boardingPreparationMinutes, setBoardingPreparationMinutes] = useState<number>(reloadConditions?.boardingPreparationMinutes ?? defaultAirportTimeMinutes.boardingPreparation)
+  const [includeRentalCarReturn, setIncludeRentalCarReturn] = useState(reloadConditions?.includeRentalCarReturn ?? false)
+  const [rentalCarReturnMinutes, setRentalCarReturnMinutes] = useState<number>(reloadConditions?.rentalCarReturnMinutes ?? defaultAirportTimeMinutes.rentalCarReturn)
+  const [genre, setGenre] = useState<Genre | '指定なし'>(reloadConditions?.genre ?? '指定なし')
+  const [view, setView] = useState<View>(reloadScreen?.view ?? 'home')
   const [managerInitialSection, setManagerInitialSection] = useState<'backup' | 'spots'>('spots')
-  const [searchSubmitted, setSearchSubmitted] = useState(false)
-  const [itinerarySearchOpen, setItinerarySearchOpen] = useState(false)
+  const [searchSubmitted, setSearchSubmitted] = useState(reloadScreen?.searchSubmitted ?? false)
+  const [itinerarySearchOpen, setItinerarySearchOpen] = useState(reloadScreen?.itinerarySearchOpen ?? false)
   const [focusResultsHeading, setFocusResultsHeading] = useState(false)
   const itineraryHeadingRef = useRef<HTMLHeadingElement | null>(null)
-  const [keywordQuery, setKeywordQuery] = useState('')
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(0)
-  const [detailDisclosures, setDetailDisclosures] = useState<DetailDisclosureState>(() => ({ ...closedDetailDisclosureState }))
+  const [keywordQuery, setKeywordQuery] = useState(reloadConditions?.keywordQuery ?? '')
+  const [selectedId, setSelectedId] = useState<string | null>(reloadScreen?.selectedId ?? null)
+  const initialReloadSpot = reloadScreen?.selectedId ? spots.find((spot) => spot.id === reloadScreen.selectedId) : null
+  const initialReloadPhotoCount = initialReloadSpot ? [initialReloadSpot.image, ...(initialReloadSpot.gallery ?? [])].filter(Boolean).length : 0
+  const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(reloadScreen?.selectedPhotoIndex !== undefined && reloadScreen.selectedPhotoIndex < initialReloadPhotoCount ? reloadScreen.selectedPhotoIndex : 0)
+  const [detailDisclosures, setDetailDisclosures] = useState<DetailDisclosureState>(() => reloadScreen ? { ...reloadScreen.detailDisclosures } : { ...closedDetailDisclosureState })
   const swipeStartX = useRef<number | null>(null)
-  const [showMorePairs, setShowMorePairs] = useState(false)
-  const [spots, setSpots] = useState<Spot[]>(readSpots)
+  const [showMorePairs, setShowMorePairs] = useState(reloadScreen?.showMorePairs ?? false)
   const [spotStorageError, setSpotStorageError] = useState(false)
   const [favorites, setFavorites] = useState<string[]>(readFavorites)
   const [favoriteDisplayMode, setFavoriteDisplayMode] = useState<FavoriteDisplayMode>(readFavoriteDisplayMode)
@@ -470,12 +586,63 @@ function App() {
   const favoriteSettingsAnchorRef = useRef<HTMLDivElement | null>(null)
   const favoriteSettingsButtonRef = useRef<HTMLButtonElement | null>(null)
   const [visitRecords, setVisitRecords] = useState<VisitRecord[]>(readVisitRecords)
-  const [itineraryResult, setItineraryResult] = useState<ItineraryCalculation | null>(null)
-  const [initialScreen] = useState<AppScreen>(() => ({ view, searchSubmitted, selectedId, itinerarySearchOpen, scrollY: window.scrollY, detailDisclosures: { ...closedDetailDisclosureState } }))
+
+  function currentSearchConditions(): SearchConditions {
+    return {
+      originLocationId,
+      destinationLocationId,
+      city,
+      transportModes,
+      spotArea,
+      duration,
+      reserveMinutes,
+      travelPace,
+      facilityRequirements,
+      includeArrivalPreparation,
+      arrivalPreparationMinutes,
+      includeBoardingPreparation,
+      boardingPreparationMinutes,
+      includeRentalCarReturn,
+      rentalCarReturnMinutes,
+      genre,
+      keywordQuery,
+    }
+  }
+
+  function currentAppScreen(scrollY = window.scrollY): AppScreen {
+    return {
+      view,
+      searchSubmitted,
+      selectedId,
+      itinerarySearchOpen,
+      scrollY,
+      detailDisclosures,
+      searchConditions: currentSearchConditions(),
+      selectedPhotoIndex,
+      showMorePairs,
+    }
+  }
+
+  const [itineraryResult, setItineraryResult] = useState<ItineraryCalculation | null>(() => reloadScreen?.itinerarySearchOpen
+    ? calculateItinerariesForConditions(spots, currentSearchConditions(), language)
+    : null)
+  const [initialScreen] = useState<AppScreen>(() => reloadScreen ?? currentAppScreen(window.scrollY))
+  const currentScreenSnapshotRef = useRef(initialScreen)
+  const spotsSnapshotRef = useRef(spots)
+  const languageSnapshotRef = useRef(language)
   const lastHistoryScreenKey = useRef(appScreenKey(initialScreen))
+  const visitsReturnScrollY = useRef<number | null>(reloadScreen?.visitsReturnScrollY ?? null)
+  const [favoritesReturnScrollY, setFavoritesReturnScrollY] = useState<number | null>(reloadScreen?.favoritesReturnScrollY ?? null)
+  const favoritesReturnScrollYRef = useRef(favoritesReturnScrollY)
   const previousSelectedId = useRef(selectedId)
   const suppressNextDetailScroll = useRef(false)
   const pendingViewportRestore = useRef<{ element: HTMLElement | null; top: number; scrollY: number; focusTarget: HTMLElement | null } | null>(null)
+
+  useLayoutEffect(() => {
+    currentScreenSnapshotRef.current = currentAppScreen()
+    spotsSnapshotRef.current = spots
+    languageSnapshotRef.current = language
+  })
 
   useEffect(() => {
     function markKeyboardInput() {
@@ -503,19 +670,50 @@ function App() {
     function restoreScreen(event: PopStateEvent) {
       const previousScreen = readAppScreen(event.state)
       if (!previousScreen) return
+      const latestSpots = spotsSnapshotRef.current
+      const restoredSpotId = previousScreen.selectedId && latestSpots.some((spot) => spot.id === previousScreen.selectedId) ? previousScreen.selectedId : null
+      const restoredScreen = restoredSpotId === previousScreen.selectedId ? previousScreen : { ...previousScreen, selectedId: null, detailDisclosures: { ...closedDetailDisclosureState }, selectedPhotoIndex: 0 }
 
+      visitsReturnScrollY.current = restoredScreen.view === 'visits' ? restoredScreen.visitsReturnScrollY ?? null : null
+      const restoredFavoritesReturnScrollY = restoredScreen.view === 'favorites' ? restoredScreen.favoritesReturnScrollY ?? null : null
+      favoritesReturnScrollYRef.current = restoredFavoritesReturnScrollY
+      setFavoritesReturnScrollY(restoredFavoritesReturnScrollY)
       suppressNextDetailScroll.current = true
-      lastHistoryScreenKey.current = appScreenKey(previousScreen)
-      setView(previousScreen.view)
-      setSearchSubmitted(previousScreen.searchSubmitted)
-      setSelectedId(previousScreen.selectedId)
-      setItinerarySearchOpen(previousScreen.itinerarySearchOpen)
-      setDetailDisclosures(previousScreen.detailDisclosures)
-      setSelectedPhotoIndex(0)
-      setShowMorePairs(false)
+      lastHistoryScreenKey.current = appScreenKey(restoredScreen)
+      setView(restoredScreen.view)
+      setSearchSubmitted(restoredScreen.searchSubmitted)
+      setSelectedId(restoredScreen.selectedId)
+      setItinerarySearchOpen(restoredScreen.itinerarySearchOpen)
+      setDetailDisclosures(restoredScreen.detailDisclosures)
+      const restoredSpot = restoredSpotId ? latestSpots.find((spot) => spot.id === restoredSpotId) : null
+      const restoredPhotoCount = restoredSpot ? [restoredSpot.image, ...(restoredSpot.gallery ?? [])].filter(Boolean).length : 0
+      setSelectedPhotoIndex(restoredScreen.selectedPhotoIndex !== undefined && restoredScreen.selectedPhotoIndex < restoredPhotoCount ? restoredScreen.selectedPhotoIndex : 0)
+      setShowMorePairs(restoredScreen.showMorePairs ?? false)
+      const conditions = restoredScreen.searchConditions ?? currentScreenSnapshotRef.current.searchConditions ?? readSearchConditions({})!
+      if (restoredScreen.searchConditions) {
+        setOriginLocationId(conditions.originLocationId)
+        setOrigin(registeredLocations.find((location) => location.id === conditions.originLocationId)?.name ?? '山口宇部空港')
+        setDestinationLocationId(conditions.destinationLocationId)
+        setCity(conditions.city)
+        setTransportModes(conditions.transportModes)
+        setSpotArea(conditions.spotArea)
+        setDuration(conditions.duration)
+        setReserveMinutes(conditions.reserveMinutes)
+        setTravelPace(conditions.travelPace)
+        setFacilityRequirements(conditions.facilityRequirements)
+        setIncludeArrivalPreparation(conditions.includeArrivalPreparation)
+        setArrivalPreparationMinutes(conditions.arrivalPreparationMinutes)
+        setIncludeBoardingPreparation(conditions.includeBoardingPreparation)
+        setBoardingPreparationMinutes(conditions.boardingPreparationMinutes)
+        setIncludeRentalCarReturn(conditions.includeRentalCarReturn)
+        setRentalCarReturnMinutes(conditions.rentalCarReturnMinutes)
+        setGenre(conditions.genre)
+        setKeywordQuery(conditions.keywordQuery)
+      }
+      setItineraryResult(restoredScreen.itinerarySearchOpen ? calculateItinerariesForConditions(latestSpots, conditions, languageSnapshotRef.current) : null)
       window.requestAnimationFrame(() => {
-        window.scrollTo(0, previousScreen.scrollY)
-        if (previousScreen.itinerarySearchOpen) itineraryHeadingRef.current?.focus({ preventScroll: true })
+        window.scrollTo(0, restoredScreen.scrollY)
+        if (restoredScreen.itinerarySearchOpen) itineraryHeadingRef.current?.focus({ preventScroll: true })
         suppressNextDetailScroll.current = false
       })
     }
@@ -526,6 +724,10 @@ function App() {
       window.history.scrollRestoration = previousScrollRestoration
     }
   }, [initialScreen])
+
+  useLayoutEffect(() => {
+    if (reloadScreen) window.scrollTo({ top: reloadScreen.scrollY, behavior: 'instant' })
+  }, [reloadScreen])
 
   useLayoutEffect(() => {
     const didSelectDifferentSpot = selectedId !== null && selectedId !== previousSelectedId.current
@@ -555,15 +757,42 @@ function App() {
   }, [language, favorites])
 
   useEffect(() => {
-    const nextScreen: AppScreen = { view, searchSubmitted, selectedId, itinerarySearchOpen, scrollY: window.scrollY, detailDisclosures }
+    const nextScreen = {
+      ...currentScreenSnapshotRef.current,
+      scrollY: window.scrollY,
+      ...(view === 'visits' && visitsReturnScrollY.current !== null ? { visitsReturnScrollY: visitsReturnScrollY.current } : {}),
+      ...(view === 'favorites' && favoritesReturnScrollY !== null ? { favoritesReturnScrollY } : {}),
+    }
     const nextKey = appScreenKey(nextScreen)
-    if (nextKey === lastHistoryScreenKey.current) return
 
     const currentState = window.history.state
     const preservedState = typeof currentState === 'object' && currentState !== null ? currentState : {}
+    if (nextKey === lastHistoryScreenKey.current) {
+      window.history.replaceState({ ...preservedState, yamaguchiPlusOne: nextScreen }, '')
+      return
+    }
     window.history.pushState({ ...preservedState, yamaguchiPlusOne: nextScreen }, '')
     lastHistoryScreenKey.current = nextKey
-  }, [view, searchSubmitted, selectedId, itinerarySearchOpen, detailDisclosures])
+  }, [view, searchSubmitted, selectedId, itinerarySearchOpen, detailDisclosures, originLocationId, destinationLocationId, city, transportModes, spotArea, duration, reserveMinutes, travelPace, facilityRequirements, includeArrivalPreparation, arrivalPreparationMinutes, includeBoardingPreparation, boardingPreparationMinutes, includeRentalCarReturn, rentalCarReturnMinutes, genre, keywordQuery, selectedPhotoIndex, showMorePairs, favoritesReturnScrollY])
+
+  useEffect(() => {
+    function saveScreenOnPageHide() {
+      const currentState = window.history.state
+      const preservedState = typeof currentState === 'object' && currentState !== null ? currentState : {}
+      const currentScreen = currentScreenSnapshotRef.current
+      window.history.replaceState({
+        ...preservedState,
+        yamaguchiPlusOne: {
+          ...currentScreen,
+          scrollY: window.scrollY,
+          ...(currentScreen.view === 'visits' && visitsReturnScrollY.current !== null ? { visitsReturnScrollY: visitsReturnScrollY.current } : {}),
+          ...(currentScreen.view === 'favorites' && favoritesReturnScrollYRef.current !== null ? { favoritesReturnScrollY: favoritesReturnScrollYRef.current } : {}),
+        },
+      }, '')
+    }
+    window.addEventListener('pagehide', saveScreenOnPageHide)
+    return () => window.removeEventListener('pagehide', saveScreenOnPageHide)
+  }, [])
 
   useEffect(() => {
     if (!focusResultsHeading) return
@@ -687,6 +916,7 @@ function App() {
       const secondScore = (genre !== '指定なし' && second.genre === genre ? 40 : 0) + (second.localPick ? 15 : 0)
       return secondScore - firstScore || spots.indexOf(first) - spots.indexOf(second)
     })
+  const visibleVisitCount = visitRecords.filter((record) => spots.some((spot) => spot.id === record.spotId)).length
 
   const relatedSpots = selectedSpot
     ? selectedSpot.pairIds.map((id) => spots.find((spot) => spot.id === id)).filter((spot): spot is Spot => Boolean(spot))
@@ -755,7 +985,77 @@ function App() {
     setShowMorePairs(false)
   }
 
-  function switchTab(nextView: Exclude<View, 'manage'>) {
+  function openVisitRecords() {
+    rememberCurrentScrollPosition()
+    visitsReturnScrollY.current = window.scrollY
+    window.scrollTo({ top: 0, behavior: 'instant' })
+    setSelectedId(null)
+    setView('visits')
+  }
+
+  function returnToMyPage() {
+    if (visitsReturnScrollY.current !== null) {
+      window.history.back()
+      return
+    }
+
+    const currentState = window.history.state
+    const preservedState = typeof currentState === 'object' && currentState !== null ? currentState : {}
+    const myPageScreen = {
+      ...currentScreenSnapshotRef.current,
+      view: 'mypage' as const,
+      selectedId: null,
+      itinerarySearchOpen: false,
+      scrollY: 0,
+    }
+    window.history.replaceState({ ...preservedState, yamaguchiPlusOne: myPageScreen }, '')
+    lastHistoryScreenKey.current = appScreenKey(myPageScreen)
+    setSelectedId(null)
+    setView('mypage')
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }
+
+  function openFavoritesFromMyPage() {
+    rememberCurrentScrollPosition()
+    favoritesReturnScrollYRef.current = window.scrollY
+    setFavoritesReturnScrollY(window.scrollY)
+    setSelectedId(null)
+    setView('favorites')
+  }
+
+  function returnFromFavoritesToMyPage() {
+    if (favoritesReturnScrollYRef.current !== null) {
+      window.history.back()
+      return
+    }
+
+    const currentState = window.history.state
+    const preservedState = typeof currentState === 'object' && currentState !== null ? currentState : {}
+    const myPageScreen = {
+      ...currentScreenSnapshotRef.current,
+      view: 'mypage' as const,
+      selectedId: null,
+      itinerarySearchOpen: false,
+      scrollY: 0,
+    }
+    window.history.replaceState({ ...preservedState, yamaguchiPlusOne: myPageScreen }, '')
+    lastHistoryScreenKey.current = appScreenKey(myPageScreen)
+    favoritesReturnScrollYRef.current = null
+    setFavoritesReturnScrollY(null)
+    setSelectedId(null)
+    setView('mypage')
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }
+
+  function switchTab(nextView: Exclude<View, 'manage' | 'visits'>) {
+    if (view === 'visits' && !selectedId && nextView === 'mypage') {
+      returnToMyPage()
+      return
+    }
+    if (nextView === 'favorites' && view !== 'favorites') {
+      favoritesReturnScrollYRef.current = null
+      setFavoritesReturnScrollY(null)
+    }
     window.scrollTo({ top: 0, behavior: 'instant' })
     if (nextView !== view) setSuppressListEntryAnimation(false)
     setView(nextView)
@@ -897,14 +1197,14 @@ function App() {
           <button className={view === 'favorites' ? 'nav-button active' : 'nav-button'} aria-current={view === 'favorites' ? 'page' : undefined} onClick={() => switchTab('favorites')}>
             <Heart size={17} /> {t(language, 'favorites')} <span className="nav-count">{favorites.length}</span>
           </button>
-          <button className={view === 'mypage' || view === 'manage' ? 'nav-button active' : 'nav-button'} aria-current={view === 'mypage' || view === 'manage' ? 'page' : undefined} onClick={() => switchTab('mypage')}>
+          <button className={view === 'mypage' || view === 'manage' || view === 'visits' ? 'nav-button active' : 'nav-button'} aria-current={view === 'mypage' || view === 'manage' || view === 'visits' ? 'page' : undefined} onClick={() => switchTab('mypage')}>
             <UserRound size={17} /> {t(language, 'mypage')}
           </button>
         </nav>
         {view !== 'manage' && <LanguageSwitcher language={language} onChange={changeLanguage} open={languageMenuOpen} onOpenChange={(open) => { setLanguageMenuOpen(open); if (open) setFavoriteSettingsOpen(false) }} />}
       </header>
 
-      <main id="top" className={view === 'manage' ? 'main-layout' : `main-layout app-main${view === 'home' && !selectedSpot ? ' home-main' : ''}${view === 'spots' && !selectedSpot ? ' spots-main' : ''}${view === 'mypage' ? ' mypage-main' : ''}${view === 'favorites' && !selectedSpot ? ' favorites-main' : ''}`}>
+      <main id="top" className={view === 'manage' ? 'main-layout' : `main-layout app-main${view === 'home' && !selectedSpot ? ' home-main' : ''}${view === 'spots' && !selectedSpot ? ' spots-main' : ''}${view === 'mypage' ? ' mypage-main' : ''}${view === 'favorites' && !selectedSpot ? ' favorites-main' : ''}${view === 'visits' && !selectedSpot ? ' visits-main' : ''}`}>
         {view === 'home' && !selectedSpot && !itinerarySearchOpen && (
           <section className="home-panel" aria-labelledby="home-title">
             <div className="home-hero">
@@ -916,7 +1216,7 @@ function App() {
                 {spots[0]?.image ? <img src={spots[0].image} alt="" /> : <PhotoPlaceholder language={language} />}
                 {homePhotoSpot && <span className="home-photo-caption"><strong>{homePhotoSpot.name}</strong><span>{homePhotoSpot.cityName}</span></span>}
               </div>
-              {spots[0] && getPhotoAttribution(spots[0].id, spots[0].image) && <details className="home-photo-info">
+              {spots[0] && getPhotoAttribution(spots[0].id, spots[0].image) && <details className="home-photo-info" open={detailDisclosures.homePhoto} onToggle={(event) => updateDetailDisclosure('homePhoto', event.currentTarget.open)}>
                 <summary>{t(language, 'photoInfo')}</summary>
                 <PhotoCredit spotId={spots[0].id} image={spots[0].image} language={language} compact showSourceLink />
               </details>}
@@ -959,7 +1259,7 @@ function App() {
                 </div>
                 {(originIsAirport || destinationIsAirport) && (
                   <div className="airport-time-section">
-                    <details className="airport-time-settings">
+                    <details className="airport-time-settings" open={detailDisclosures.airport} onToggle={(event) => updateDetailDisclosure('airport', event.currentTarget.open)}>
                       <summary><span className="airport-time-title"><Plane size={18} aria-hidden="true" />{t(language, 'airportSettings')}</span><span className="airport-time-summary-end"><small>{t(language, 'optionalDemo')}</small><ChevronDown className="airport-time-chevron airport-time-chevron-closed" size={18} aria-hidden="true" /><ChevronUp className="airport-time-chevron airport-time-chevron-open" size={18} aria-hidden="true" /></span></summary>
                       <div className="airport-time-options">
                         {originIsAirport && (
@@ -998,7 +1298,7 @@ function App() {
                     </select>
                   </label>
                 </div>
-                <details className="support-condition-settings">
+                <details className="support-condition-settings" open={detailDisclosures.support} onToggle={(event) => updateDetailDisclosure('support', event.currentTarget.open)}>
                   <summary>
                     <span className="support-condition-summary-icon" aria-hidden="true"><Compass size={18} /></span>
                     <span className="support-condition-summary-label"><span>{t(language, 'supportConditions')}</span><small>{t(language, 'supportConditionHint')}</small></span>
@@ -1101,7 +1401,7 @@ function App() {
             </div>
             <div className="home-results-heading">
               <h2>{t(language, 'stopoverCandidates')}</h2>
-              <span aria-label={`${itineraryResult.suggestions.length} ${t(language, 'count')}`}>{itineraryResult.suggestions.length} {t(language, 'count')}</span>
+              <span aria-label={`${itineraryResult.suggestions.length} ${countLabel(language, itineraryResult.suggestions.length)}`}>{itineraryResult.suggestions.length} {countLabel(language, itineraryResult.suggestions.length)}</span>
             </div>
             <p className="estimate-disclaimer">{t(language, 'estimateDisclaimer')}</p>
             {itineraryResult.transportModesWithoutRoutes.length > 0 && <p className="transport-unavailable-note" role="status"><strong>{t(language, 'transportDataUnavailable')}</strong>{itineraryResult.transportModesWithoutRoutes.map((mode) => transportLabel(language, mode)).join(' / ')}</p>}
@@ -1195,15 +1495,17 @@ function App() {
         )}
 
         {view !== 'home' && (
-        <section className={`content-panel${view === 'spots' && !selectedSpot ? ' spots-panel' : ''}${view === 'mypage' ? ' mypage-panel' : ''}${view === 'favorites' && !selectedSpot ? ' favorites-panel' : ''}`} aria-live="polite">
-          {!selectedSpot && <div className={view === 'mypage' ? 'section-heading my-page-heading' : view === 'spots' ? 'section-heading spot-list-heading' : 'section-heading'}>
+        <section className={`content-panel${selectedSpot ? ' detail-panel' : ''}${view === 'spots' && !selectedSpot ? ' spots-panel' : ''}${view === 'mypage' ? ' mypage-panel' : ''}${view === 'favorites' && !selectedSpot ? ' favorites-panel' : ''}${view === 'visits' && !selectedSpot ? ' visits-panel' : ''}`} aria-live="polite">
+          {!selectedSpot && <div className={`${view === 'mypage' ? 'section-heading my-page-heading' : view === 'spots' ? 'section-heading spot-list-heading' : view === 'visits' ? 'section-heading visits-heading' : 'section-heading'}${view === 'favorites' && favoritesReturnScrollY !== null ? ' favorites-heading-from-mypage' : ''}`}>
+            {view === 'visits' && <button className="visits-back-button" type="button" aria-label={t(language, 'backToMyPage')} onClick={returnToMyPage}><ArrowLeft size={21} aria-hidden="true" /></button>}
+            {view === 'favorites' && favoritesReturnScrollY !== null && <button className="visits-back-button" type="button" aria-label={t(language, 'backToMyPage')} onClick={returnFromFavoritesToMyPage}><ArrowLeft size={21} aria-hidden="true" /></button>}
             <div>
-              {view !== 'favorites' && <p className="eyebrow muted-eyebrow">{view === 'spots' ? t(language, 'spotSearch') : view === 'mypage' ? t(language, 'mypage') : view === 'manage' ? 'スポット管理' : t(language, 'recommendations')}</p>}
-              <h2>{view === 'favorites' && <Heart className="favorites-heading-heart" size={20} aria-hidden="true" />}{view === 'spots' ? t(language, 'sightseeingSpots') : view === 'favorites' ? t(language, 'favorites') : view === 'mypage' ? t(language, 'mypage') : view === 'manage' ? 'スポット管理' : `${cityLabel(language, city)} ${t(language, 'recommendations')}`}</h2>
+              {view !== 'favorites' && <p className="eyebrow muted-eyebrow">{view === 'spots' ? t(language, 'spotSearch') : view === 'mypage' ? t(language, 'mypage') : view === 'visits' ? t(language, 'myPageTravelRecords') : view === 'manage' ? 'スポット管理' : t(language, 'recommendations')}</p>}
+              <h2>{view === 'favorites' && favoritesReturnScrollY === null && <Heart className="favorites-heading-heart" size={20} aria-hidden="true" />}{view === 'spots' ? t(language, 'sightseeingSpots') : view === 'favorites' ? t(language, 'favorites') : view === 'mypage' ? t(language, 'mypage') : view === 'visits' ? t(language, 'visitedSpots') : view === 'manage' ? 'スポット管理' : `${cityLabel(language, city)} ${t(language, 'recommendations')}`}</h2>
             </div>
             {view === 'favorites' ? (
               <div className="favorites-heading-tools">
-                <span className="result-count">{favorites.length}<span> {t(language, 'count')}</span></span>
+                <span className="result-count">{favorites.length}<span> {countLabel(language, favorites.length)}</span></span>
                 <div className="favorites-settings-anchor" ref={favoriteSettingsAnchorRef}>
                   <button
                     className="favorites-settings-trigger"
@@ -1251,7 +1553,7 @@ function App() {
                 </div>
               </div>
             ) : view !== 'mypage' && view !== 'manage' && (
-              <span className="result-count">{visibleSpots.length}<span> {t(language, 'count')}</span></span>
+              <span className="result-count">{view === 'visits' ? visibleVisitCount : visibleSpots.length}<span> {countLabel(language, view === 'visits' ? visibleVisitCount : visibleSpots.length)}</span></span>
             )}
           </div>}
 
@@ -1286,11 +1588,12 @@ function App() {
               duration={duration}
               genre={genre}
               favoriteCount={favorites.length}
-              onOpenFavorites={() => setView('favorites')}
+              visitCount={visibleVisitCount}
+              onOpenFavorites={openFavoritesFromMyPage}
+              onOpenVisits={openVisitRecords}
               onOpenDataManagement={() => { setManagerInitialSection('backup'); setView('manage'); setSelectedId(null) }}
               onOpenSpotManager={() => { setManagerInitialSection('spots'); setView('manage'); setSelectedId(null) }}
               spots={spots}
-              visitRecords={visitRecords}
               language={language}
               savedSupportPreferences={savedSupportPreferences}
               onSaveSupportPreferences={(preferences) => {
@@ -1303,10 +1606,9 @@ function App() {
                   return false
                 }
               }}
-              onLanguageChange={changeLanguage}
-              onOpenSpot={(spotId) => { setView('spots'); setSearchSubmitted(true); openSpot(spotId) }}
-              onRemoveVisit={toggleVisitRecord}
             />
+          ) : view === 'visits' && !selectedSpot ? (
+            <VisitRecordsView visitRecords={visitRecords} favorites={favorites} spots={spots} language={language} onOpenSpot={openSpot} onRemoveVisit={toggleVisitRecord} onToggleFavorite={toggleFavorite} />
           ) : selectedSpot ? (
             <article className="detail-view">
               <div className="detail-back-row">
@@ -1337,7 +1639,7 @@ function App() {
                   <Heart size={19} fill={favorites.includes(selectedSpot.id) ? 'currentColor' : 'none'} />
                 </button>
               </div>
-              {displayedPhoto && <PhotoInfoDisclosure spotId={selectedSpot.id} image={displayedPhoto} language={language} open={detailDisclosures.photo} onOpenChange={(open) => updateDetailDisclosure('photo', open)} />}
+              {displayedPhoto && <PhotoInfoDisclosure spotId={selectedSpot.id} image={displayedPhoto} language={language} open={detailDisclosures.photo} onOpenChange={(open) => updateDetailDisclosure('photo', open)} detail />}
               {selectedPhotos.length > 1 && (
                 <div className="detail-gallery-thumbnails" aria-label={t(language, 'photoList')}>
                   {selectedPhotos.map((photo, index) => (
@@ -1453,7 +1755,7 @@ function App() {
             </div>
           )}
 
-          {(view !== 'favorites' || selectedSpot) && <footer className="content-footer"><span>やまぐち＋1</span><span>{t(language, 'appTagline')}</span></footer>}
+          {(view !== 'favorites' && view !== 'visits' || selectedSpot) && <footer className="content-footer"><span>やまぐち＋1</span><span>{t(language, 'appTagline')}</span></footer>}
         </section>
         )}
       </main>
@@ -1467,7 +1769,7 @@ function App() {
         <button className={view === 'favorites' ? 'mobile-tab active' : 'mobile-tab'} aria-current={view === 'favorites' ? 'page' : undefined} onClick={() => switchTab('favorites')}>
           <Heart size={19} /> <span className="mobile-tab-label">{t(language, 'favorites')} <span className="tab-badge">{favorites.length}</span></span>
         </button>
-        <button className={view === 'mypage' || view === 'manage' ? 'mobile-tab active' : 'mobile-tab'} aria-current={view === 'mypage' || view === 'manage' ? 'page' : undefined} onClick={() => switchTab('mypage')}>
+        <button className={view === 'mypage' || view === 'manage' || view === 'visits' ? 'mobile-tab active' : 'mobile-tab'} aria-current={view === 'mypage' || view === 'manage' || view === 'visits' ? 'page' : undefined} onClick={() => switchTab('mypage')}>
           <UserRound size={19} /> {t(language, 'mypage')}
         </button>
       </nav>
@@ -1554,10 +1856,47 @@ function SupportPreferencesSettings({ language, savedPreferences, onSave }: { la
   )
 }
 
-function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFavorites, onOpenDataManagement, onOpenSpotManager, spots, visitRecords, onOpenSpot, onRemoveVisit, language, savedSupportPreferences, onSaveSupportPreferences }: { origin: string; cityName: string; duration: number; genre: Genre | '指定なし'; favoriteCount: number; onOpenFavorites: () => void; onOpenDataManagement: () => void; onOpenSpotManager: () => void; spots: Spot[]; visitRecords: VisitRecord[]; onOpenSpot: (spotId: string) => void; onRemoveVisit: (spotId: string) => void; language: Language; savedSupportPreferences: FacilityKey[]; onSaveSupportPreferences: (preferences: FacilityKey[]) => boolean; onLanguageChange: (language: Language) => void }) {
+function VisitRecordsView({ visitRecords, favorites, spots, language, onOpenSpot, onRemoveVisit, onToggleFavorite }: { visitRecords: VisitRecord[]; favorites: string[]; spots: Spot[]; language: Language; onOpenSpot: (spotId: string) => void; onRemoveVisit: (spotId: string) => void; onToggleFavorite: (spotId: string) => void }) {
+  const records = visitRecords
+    .filter((record) => spots.some((spot) => spot.id === record.spotId))
+    .slice()
+    .sort((first, second) => Date.parse(second.visitedAt) - Date.parse(first.visitedAt))
+
+  return (
+    <section className="visit-records-page" aria-label={t(language, 'visitedSpots')}>
+      {records.length ? (
+        <div className="travel-record-list">
+          {records.map((record) => {
+            const spot = spots.find((item) => item.id === record.spotId)
+            if (!spot) return null
+            const displaySpot = localizeSpot(spot, language)
+            const isFavorite = favorites.includes(spot.id)
+            return (
+              <article className="travel-record" key={record.spotId}>
+                <button className="travel-record-open" type="button" onClick={() => onOpenSpot(spot.id)}>
+                  <span className="record-pin"><MapPin size={17} aria-hidden="true" /></span>
+                  <span className="travel-record-copy"><strong>{displaySpot.name}</strong><small>{displaySpot.cityName} · {displaySpot.genre}</small>{typeof record.memo === 'string' && record.memo.trim() && <span className="travel-record-memo">{record.memo}</span>}</span>
+                  <span className="travel-record-date">{formatVisitDate(record.visitedAt, language)}</span>
+                </button>
+                <button className={isFavorite ? 'visit-favorite-button is-favorite' : 'visit-favorite-button'} type="button" aria-label={`${t(language, isFavorite ? 'favoriteRemove' : 'favoriteAdd')}: ${displaySpot.name}`} aria-pressed={isFavorite} title={t(language, isFavorite ? 'favoriteRemove' : 'favoriteAdd')} onClick={() => onToggleFavorite(spot.id)}>
+                  <Heart size={18} fill={isFavorite ? 'currentColor' : 'none'} aria-hidden="true" />
+                </button>
+                <button className="remove-record" type="button" aria-label={language === 'en' ? `Delete visit record for ${displaySpot.name}` : `${spot.name}の旅行記録を削除`} title={language === 'en' ? 'Delete visit record' : '旅行記録を削除'} onClick={() => onRemoveVisit(spot.id)}>
+                  <Trash2 size={16} aria-hidden="true" />
+                </button>
+              </article>
+            )
+          })}
+        </div>
+      ) : (
+        <div className="visit-records-empty-card"><p className="travel-record-empty">{t(language, 'noTravelRecords')}</p></div>
+      )}
+    </section>
+  )
+}
+
+function MyPageView({ origin, cityName, duration, genre, favoriteCount, visitCount, onOpenFavorites, onOpenVisits, onOpenDataManagement, onOpenSpotManager, spots, language, savedSupportPreferences, onSaveSupportPreferences }: { origin: string; cityName: string; duration: number; genre: Genre | '指定なし'; favoriteCount: number; visitCount: number; onOpenFavorites: () => void; onOpenVisits: () => void; onOpenDataManagement: () => void; onOpenSpotManager: () => void; spots: Spot[]; language: Language; savedSupportPreferences: FacilityKey[]; onSaveSupportPreferences: (preferences: FacilityKey[]) => boolean }) {
   const durationLabel = duration < 60 ? language === 'en' ? `${duration} min` : `${duration}分ほど` : language === 'en' ? `${duration / 60} ${duration === 60 ? 'hour' : 'hours'}` : `${duration / 60}時間ほど`
-  const visitRecordsRef = useRef<HTMLDivElement | null>(null)
-  const openVisitRecords = () => visitRecordsRef.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' })
 
   return (
     <div className="my-page">
@@ -1571,8 +1910,8 @@ function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFa
           <button type="button" onClick={onOpenFavorites} aria-label={formatMessage(language, 'favoriteCountLabel', { n: favoriteCount })}>
             <Heart size={18} aria-hidden="true" /><strong>{favoriteCount}</strong><span>{t(language, 'favorites')}</span>
           </button>
-          <button type="button" onClick={openVisitRecords} aria-label={formatMessage(language, 'visitedSpotsCountLabel', { n: visitRecords.length })}>
-            <MapPin size={18} aria-hidden="true" /><strong>{visitRecords.length}</strong><span>{t(language, 'visitedSpots')}</span>
+          <button type="button" onClick={onOpenVisits} aria-label={formatMessage(language, 'visitedSpotsCountLabel', { n: visitCount })}>
+            <MapPin size={18} aria-hidden="true" /><strong>{visitCount}</strong><span>{t(language, 'visitedSpots')}</span>
           </button>
         </div>
       </section>
@@ -1589,37 +1928,11 @@ function MyPageView({ origin, cityName, duration, genre, favoriteCount, onOpenFa
             <span className="my-page-action-copy"><strong>{t(language, 'favoriteSpots')}</strong><small>{t(language, 'viewSavedPlaces')}</small></span>
             <span className="my-page-action-count">{favoriteCount}</span><ArrowRight size={18} aria-hidden="true" />
           </button>
-          <button className="my-page-action-row" type="button" onClick={openVisitRecords}>
+          <button className="my-page-action-row" type="button" onClick={onOpenVisits}>
             <span className="my-page-action-icon"><MapPin size={19} aria-hidden="true" /></span>
             <span className="my-page-action-copy"><strong>{t(language, 'visitedSpots')}</strong><small>{t(language, 'travelRecords')}</small></span>
-            <span className="my-page-action-count">{visitRecords.length}</span><ArrowRight size={18} aria-hidden="true" />
+            <span className="my-page-action-count">{visitCount}</span><ArrowRight size={18} aria-hidden="true" />
           </button>
-        </div>
-        <div className="my-page-visit-records" ref={visitRecordsRef} id="my-visit-records">
-        {visitRecords.length ? (
-          <div className="travel-record-list">
-            {visitRecords.map((record) => {
-              const spot = spots.find((item) => item.id === record.spotId)
-              if (!spot) return null
-              const displaySpot = localizeSpot(spot, language)
-
-              return (
-                <article className="travel-record" key={record.spotId}>
-                  <button className="travel-record-open" onClick={() => onOpenSpot(spot.id)}>
-                    <span className="record-pin"><MapPin size={17} /></span>
-                    <span className="travel-record-copy"><strong>{displaySpot.name}</strong><small>{displaySpot.cityName} ・ {displaySpot.genre}</small></span>
-                    <span className="travel-record-date">{formatVisitDate(record.visitedAt, language)}</span>
-                  </button>
-                  <button className="remove-record" aria-label={language === 'en' ? `Delete visit record for ${displaySpot.name}` : `${spot.name}の旅行記録を削除`} title={language === 'en' ? 'Delete visit record' : '旅行記録を削除'} onClick={() => onRemoveVisit(spot.id)}>
-                    <Trash2 size={16} />
-                  </button>
-                </article>
-              )
-            })}
-          </div>
-        ) : (
-          <p className="travel-record-empty">{t(language, 'noTravelRecords')}</p>
-        )}
         </div>
       </section>
 
