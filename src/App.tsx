@@ -5,16 +5,20 @@ import { emptyFacilityInfo, facilityDefinitions, facilityStatusLabels, normalize
 import { readSupportPreferences, saveSupportPreferences } from './lib/supportPreferences'
 import { migrateStoredSpotAddresses } from './lib/spotAddressMigration'
 import { migrateStoredSpotBasicInfo } from './lib/spotBasicInfoMigration'
+import { initialSpotFacilityInfo, migrateStoredSpotFacilityInfo } from './lib/spotFacilityInfoMigration'
 import { migrateStoredSpotPhotos } from './lib/spotPhotoMigration'
 import { getDefaultSpotPhoto, getPhotoAttribution } from './lib/photoAttributions'
 import { calculateItinerariesForModes, defaultAirportTimeMinutes, defaultReserveMinutes, defaultTravelPace, registeredLocations, reserveMinuteChoices, reserveMinutesByPace, stayAdjustmentPercentByPace, travelPaceLabels, type ItineraryCalculation, type ItinerarySuggestion, type TransportMode, type TravelPace } from './lib/itinerary'
-import { cityLabel, facilityLabel, facilityStatusLabel, formatMessage, genreLabel, localizeSpot, localizeText, paceLabel, readLanguage, t, transportLabel, type Language } from './lib/i18n'
+import { cityLabel, facilityLabel, facilityStatusLabel, formatMessage, genreLabel, localizeFacilityNotes, localizeSpot, localizeText, paceLabel, readLanguage, t, transportLabel, type Language } from './lib/i18n'
 import './App.css'
 
 type View = 'home' | 'spots' | 'favorites' | 'mypage' | 'manage'
 type FavoriteDisplayMode = 'cards' | 'list'
 type FavoriteSortMode = 'newest' | 'oldest' | 'name'
-type AppScreen = { view: View; searchSubmitted: boolean; selectedId: string | null; itinerarySearchOpen: boolean; scrollY: number }
+type DetailDisclosureKey = 'photo' | 'facility' | 'source'
+type DetailDisclosureState = Record<DetailDisclosureKey, boolean>
+const closedDetailDisclosureState: DetailDisclosureState = { photo: false, facility: false, source: false }
+type AppScreen = { view: View; searchSubmitted: boolean; selectedId: string | null; itinerarySearchOpen: boolean; scrollY: number; detailDisclosures: DetailDisclosureState }
 
 function readAppScreen(value: unknown): AppScreen | null {
   if (typeof value !== 'object' || value === null || !('yamaguchiPlusOne' in value)) return null
@@ -31,6 +35,13 @@ function readAppScreen(value: unknown): AppScreen | null {
     selectedId: screen.selectedId,
     itinerarySearchOpen: 'itinerarySearchOpen' in screen && screen.itinerarySearchOpen === true,
     scrollY: 'scrollY' in screen && typeof screen.scrollY === 'number' ? screen.scrollY : 0,
+    detailDisclosures: 'detailDisclosures' in screen && typeof screen.detailDisclosures === 'object' && screen.detailDisclosures !== null
+      ? {
+          photo: 'photo' in screen.detailDisclosures && screen.detailDisclosures.photo === true,
+          facility: 'facility' in screen.detailDisclosures && screen.detailDisclosures.facility === true,
+          source: 'source' in screen.detailDisclosures && screen.detailDisclosures.source === true,
+        }
+      : { ...closedDetailDisclosureState },
   }
 }
 
@@ -50,54 +61,54 @@ const defaultSpots: Spot[] = [
     id: 'rurikoji', name: '瑠璃光寺五重塔', city: 'yamaguchi', cityName: '山口市', genre: '歴史・文化', stayMinutes: 60,
     summary: '香山公園に佇む、山口を代表する歴史的な風景。静かな境内をゆっくり歩くひとときを。', keywords: ['寺院', '歴史', '景色', 'ドライブ', '散歩'],
     openingHours: '香山公園・五重塔外観: 24時間見学可。塔内部は通常非公開。', closedDays: '香山公園は年中無休。', price: '香山公園・五重塔外観は無料。特別拝観は別途日程・料金。', address: '〒753-0081 山口県山口市香山町7-1', infoSource: '住所・見学時間・料金・休園日: https://www.yamaguchi-city.jp/kozantop/topjp.html ／ https://yamaguchi-tourism.jp/dc/detail_15401.html ／ https://bunkazai.pref.yamaguchi.lg.jp/bunkazai/summary.asp?mid=20001&pid=bl 。確認日: 2026-12-25。通常の塔内部拝観は公開情報で確認できず、特別拝観は別企画。', localPick: true, pairIds: ['yuda', 'kitsune', 'vansan'],
-    image: getDefaultSpotPhoto('rurikoji'), imageTone: 'sage',
+    image: getDefaultSpotPhoto('rurikoji'), imageTone: 'sage', facilityInfo: initialSpotFacilityInfo('rurikoji'),
   },
   {
     id: 'yuda', name: '湯田温泉街', city: 'yamaguchi', cityName: '山口市', genre: '温泉', stayMinutes: 30,
     summary: '足湯や温泉街の散策を楽しめる、山口市中心部の立ち寄りスポット。', keywords: ['温泉', '露天風呂', 'リラックス', '日帰り', 'ドライブ', 'カフェ'], localPick: true, pairIds: ['rurikoji', 'kitsune', 'vansan'],
-    image: getDefaultSpotPhoto('yuda'), imageTone: 'coral',
+    image: getDefaultSpotPhoto('yuda'), imageTone: 'coral', facilityInfo: initialSpotFacilityInfo('yuda'),
   },
   {
     id: 'akiyoshido', name: '秋芳洞', city: 'mine', cityName: '美祢市', genre: '自然', stayMinutes: 90,
     summary: '秋吉台の地下に広がる鍾乳洞。洞内を歩きながら、自然がつくった景観を楽しめます。', keywords: ['鍾乳洞', '洞窟', '秋吉台', '自然', 'ドライブ', '観光'],
     openingHours: '通常期: 9:00〜受付終了16:30。繁忙期は受付延長あり。黒谷入口・エレベーター入口は16:30まで。GW・お盆等は当年の公式営業案内を確認。', closedDays: '年中無休（臨時のコース閉鎖等は公式営業情報を確認）。', price: '個人料金（2026-04-01〜）高校生以上: 通常1,600円 / 繁忙期1,900円 / 閑散期1,350円。中学生: 通常・繁忙期1,300円 / 閑散期1,050円。小学生: 通常・繁忙期850円 / 閑散期700円。繁忙期: GW（4/27〜5/7）・夏季（7/1〜8/31）。閑散期: 12/1〜2月末。', address: '〒754-0511 山口県美祢市秋芳町秋吉3506-2', infoSource: '営業時間・料金・休業日: https://karusuto.com/spot-information/akiyoshido/ ／ 2026年度改定 https://karusuto.com/information/20260401akiyoshidouryoukin/ ／ https://www2.city.mine.lg.jp/material/files/group/1/pl_20260303_01.pdf 。確認日: 2026-12-25。公式資料に秋吉町内の複数住所表記（3506-2、3449-1）があるため住所は既存値を維持し代表点の確認事項とする。季節・特定日の営業延長やコース閉鎖は公式告知を参照。', localPick: false, pairIds: [],
-    image: getDefaultSpotPhoto('akiyoshido'), imageTone: 'green',
+    image: getDefaultSpotPhoto('akiyoshido'), imageTone: 'green', facilityInfo: initialSpotFacilityInfo('akiyoshido'),
   },
   {
     id: 'kitsune', name: '狐の足あと', city: 'yamaguchi', cityName: '山口市', genre: '温泉', stayMinutes: 90,
     summary: '湯田温泉の足湯と喫茶を楽しめる施設。散策の途中の休憩にもおすすめです。', keywords: ['足湯', '喫茶', 'カフェ', '温泉', 'ドライブ', '休憩'],
     openingHours: '施設全体: 9:00〜21:30（カフェL.O. 21:00）。足湯: 9:00〜21:30（県公式観光情報）。', closedDays: '毎月第1・第3水曜日。', price: '入館無料。足湯: 高校生以上200円 / 小・中学生100円 / 未就学児無料（公式案内）。', address: '〒753-0056 山口県山口市湯田温泉2丁目1-3', infoSource: '施設営業時間・休館日（2026-01-01適用）: https://www.yuda-onsen.jp/kitsune/ ／ https://www.yuda-onsen.jp/qa/ 。足湯時間・料金: https://yamaguchi-tourism.jp/blog/detail_374.html ／ https://www.city.yamaguchi.lg.jp/site/nanashimachi/152278.html 。住所郵便番号は施設公式が753-0053、市公式等が753-0056と不一致。既存の市公式確認値を維持し、郵便番号は要確認。確認日: 2026-12-25。', localPick: false, pairIds: ['yuda', 'rurikoji', 'vansan'],
-    image: getDefaultSpotPhoto('kitsune'), imageTone: 'coral',
+    image: getDefaultSpotPhoto('kitsune'), imageTone: 'coral', facilityInfo: initialSpotFacilityInfo('kitsune'),
   },
   {
     id: 'vansan', name: 'Italian Kitchen VANSAN 山口湯田店', city: 'yamaguchi', cityName: '山口市', genre: 'グルメ', stayMinutes: 90,
     summary: '湯田温泉エリアにあるイタリアンレストラン。食事やカフェ利用の候補です。', keywords: ['イタリアン', 'レストラン', 'カフェ', 'ランチ', 'グルメ', 'ドライブ'],
     openingHours: '11:00〜23:00。最終入店・ラストオーダーは未確認。', closedDays: '年末年始休業あり（具体的な日付は年ごとの公式告知を確認）。', price: undefined, address: '〒753-0056 山口県山口市湯田温泉6丁目8-3', infoSource: '店舗名・住所・営業時間・休業日: https://vansan-ltd.jp/vansan/yamaguchi-yuda/ 。公式開店告知の価格帯: https://vansan-ltd.jp/vansan-yamaguchi-yuda/ 。確認日: 2026-12-25。価格は商品・店舗で異なり、単一の目安額を公式確定値として記録しない。', localPick: false, pairIds: ['yuda', 'kitsune', 'rurikoji'],
-    image: getDefaultSpotPhoto('vansan'), imageTone: 'yellow',
+    image: getDefaultSpotPhoto('vansan'), imageTone: 'yellow', facilityInfo: initialSpotFacilityInfo('vansan'),
   },
   {
     id: 'motonosumi', name: '元乃隅神社', city: 'nagato', cityName: '長門市', genre: '歴史・文化', stayMinutes: 60,
     summary: '日本海を望む景色と鳥居の連なりで知られる、長門の海辺の神社。', keywords: ['神社', '海', '景色', 'ドライブ', '写真'], localPick: true, pairIds: ['senjojiki'],
     address: '〒759-4712 山口県長門市油谷津黄498', openingHours: '通常参拝時間: 9:30〜16:30。2026年12月〜2027年2月は土日祝を含め参拝可。2026年3月〜11月は指定日の参拝休止あり。2027年3月以降の運用は未定。', closedDays: '参拝休止日あり。対象日は長門市観光サイトの最新告知を確認。', price: '参拝無料。駐車場は普通車1時間300円、以後1時間ごと100円、上限500円（公式観光案内）。', infoSource: '住所・参拝時間・駐車場料金: https://yamaguchi-tourism.jp/spot/detail_17060.html 。季節ごとの参拝可否・工事状況: https://nanavi.jp/news/32692/ ／ https://www.city.nagato.yamaguchi.jp/soshiki/16/37098.html 。確認日: 2026-12-25。2026-12〜2027-02は参拝可、鳥居修繕工事は2027年春以降までの見通し。工事中は鳥居をくぐれず、賽銭箱は撤去済み。2027-03以降は未定。',
-    image: getDefaultSpotPhoto('motonosumi'), imageTone: 'blue',
+    image: getDefaultSpotPhoto('motonosumi'), imageTone: 'blue', facilityInfo: initialSpotFacilityInfo('motonosumi'),
   },
   {
     id: 'senjojiki', name: '千畳敷', city: 'nagato', cityName: '長門市', genre: '自然', stayMinutes: 45,
     summary: '高台から日本海を見渡す景勝地。天候や現地状況を確認してお出かけください。', keywords: ['展望', '海', 'ドライブ', '自然', '景色'], localPick: false, pairIds: ['motonosumi'],
     address: '〒759-4402 山口県長門市日置中1138-1', infoSource: '住所・景勝地情報: https://yamaguchi-tourism.jp/spot/detail_13373.html ／ https://nanavi.jp/sightseeing/senjoujiki/ 。確認日: 2026-12-25。景勝地全体の営業時間・休業日・入場料金は公式ページで確認できず未設定。キャンプ場は別施設で、利用料・受付方法・車両乗入不可等の条件は https://yamaguchi-tourism.jp/spot/detail_13388.html を参照。',
-    image: getDefaultSpotPhoto('senjojiki'), imageTone: 'green',
+    image: getDefaultSpotPhoto('senjojiki'), imageTone: 'green', facilityInfo: initialSpotFacilityInfo('senjojiki'),
   },
   {
     id: 'karato', name: '唐戸市場', city: 'shimonoseki', cityName: '下関市', genre: 'グルメ', stayMinutes: 60,
     summary: '関門海峡のそばで、海の幸や市場のにぎわいに出会えるスポット。', keywords: ['市場', 'グルメ', '海鮮', 'カフェ', 'ランチ', 'ドライブ'], localPick: true, pairIds: ['akamagu'],
     address: '〒750-0005 山口県下関市唐戸町5-50', openingHours: '市場内の各店舗で異なる。活きいき馬関街は金・土9:00〜15:00、日・祝8:00〜15:00（2026-05-15以降の公式告知）。店舗により売切れ等で終了時刻が異なる。', closedDays: '市場カレンダーによる休場日あり。店舗・イベントごとに営業日が異なるため、公式カレンダーを確認。', price: '市場入場無料。商品・飲食料金は店舗、品目、仕入れ等により異なる。', infoSource: '住所・市場情報: https://www.karatoichiba.com/access/ ／ https://www.city.shimonoseki.lg.jp/soshiki/62/124285.html 。イベント営業日・時間: https://www.karatoichiba.com/news/8050/ ／ https://www.karatoichiba.com/calendars/ 。確認日: 2026-12-25。市場全体に一律の営業時間・料金は設定せず、店舗・イベント単位の最新情報を確認。',
-    image: getDefaultSpotPhoto('karato'), imageTone: 'yellow',
+    image: getDefaultSpotPhoto('karato'), imageTone: 'yellow', facilityInfo: initialSpotFacilityInfo('karato'),
   },
   {
     id: 'akamagu', name: '赤間神宮', city: 'shimonoseki', cityName: '下関市', genre: '歴史・文化', stayMinutes: 40,
     summary: '関門海峡を望む場所に建つ、下関の歴史にゆかりの深い神宮。', keywords: ['神社', '歴史', '寺院', '散歩', 'ドライブ'], localPick: false, pairIds: ['karato'],
     address: '〒750-0003 山口県下関市阿弥陀寺町4-1', openingHours: '境内の通常参拝時間は公式ページで未確認。宝物殿: 9:00〜16:30（県公式観光情報）。最終入館時刻は未確認。', closedDays: '境内は無休との県公式観光情報あり。宝物殿の休館条件は要確認。', price: '境内参拝無料。宝物殿の入館料は公式情報で確認できず未設定。', infoSource: '住所・宝物殿時間・境内休業情報: https://yamaguchi-tourism.jp/spot/detail_10467.html 。公式神宮サイト: https://akama-jingu.com/precinct-information/ 。確認日: 2026-12-25。宝物殿料金・境内の時間帯は公式情報で確定できず未設定。二次資料の料金・開門時刻は採用していない。',
-    image: getDefaultSpotPhoto('akamagu'), imageTone: 'coral',
+    image: getDefaultSpotPhoto('akamagu'), imageTone: 'coral', facilityInfo: initialSpotFacilityInfo('akamagu'),
   },
 ]
 
@@ -128,6 +139,8 @@ const photoMigrationBackupKey = 'yamaguchi-plus-one:photo-migration-v1:spots-bac
 const photoMigrationMarkerKey = 'yamaguchi-plus-one:photo-migration-v1:done'
 const basicInfoMigrationBackupKey = 'yamaguchi-plus-one:basic-info-migration-v1:spots-backup'
 const basicInfoMigrationMarkerKey = 'yamaguchi-plus-one:basic-info-migration-v1:done'
+const facilityInfoMigrationBackupKey = 'yamaguchi-plus-one:facility-info-migration-v1:spots-backup'
+const facilityInfoMigrationMarkerKey = 'yamaguchi-plus-one:facility-info-migration-v1:done'
 
 function PhotoCredit({ spotId, image, language, compact = false, showSourceLink = false }: { spotId: string; image: string; language: Language; compact?: boolean; showSourceLink?: boolean }) {
   const attribution = getPhotoAttribution(spotId, image)
@@ -144,7 +157,7 @@ function PhotoCredit({ spotId, image, language, compact = false, showSourceLink 
   )
 }
 
-function SpotSourceDetails({ infoSource, language }: { infoSource?: string; language: Language }) {
+function SpotSourceDetails({ infoSource, language, open, onOpenChange }: { infoSource?: string; language: Language; open: boolean; onOpenChange: (open: boolean) => void }) {
   const checkedDateMatch = infoSource?.match(/確認日\s*[:：]\s*(\d{4}-\d{2}-\d{2})|Checked\s*:\s*(\d{4}-\d{2}-\d{2})/i)
   const checkedDate = checkedDateMatch?.[1] ?? checkedDateMatch?.[2] ?? (language === 'en' ? 'Unconfirmed' : '未確認')
   const urls = infoSource?.match(/https?:\/\/[^\s　、。／]+/g) ?? []
@@ -154,7 +167,7 @@ function SpotSourceDetails({ infoSource, language }: { infoSource?: string; lang
     .trim()
 
   return (
-    <details className="spot-source-details">
+    <details className="spot-source-details" open={open} onToggle={(event) => onOpenChange(event.currentTarget.open)}>
       <summary>
         <span className="spot-source-summary-title"><Info size={18} aria-hidden="true" /><span>{t(language, 'spotSourceInfo')}</span></span>
         <span className="spot-source-summary-end"><small>{t(language, 'checkedDate')} {checkedDate}</small><ChevronDown className="spot-source-chevron-closed" size={18} aria-hidden="true" /><ChevronUp className="spot-source-chevron-open" size={18} aria-hidden="true" /></span>
@@ -180,12 +193,12 @@ function PhotoPlaceholder({ language }: { language: Language }) {
   return <div className="photo-preparing" role="img" aria-label={t(language, 'photoPreparing')}><ImagePlus size={21} aria-hidden="true" /><span>{t(language, 'photoPreparing')}</span></div>
 }
 
-function PhotoInfoDisclosure({ spotId, image, language }: { spotId: string; image: string; language: Language }) {
+function PhotoInfoDisclosure({ spotId, image, language, open, onOpenChange }: { spotId: string; image: string; language: Language; open?: boolean; onOpenChange?: (open: boolean) => void }) {
   const attribution = getPhotoAttribution(spotId, image)
   if (!attribution) return null
   return (
     <div className="photo-info-disclosure-wrap">
-      <details className="photo-info-disclosure">
+      <details className="photo-info-disclosure" open={open} onToggle={onOpenChange ? (event) => onOpenChange(event.currentTarget.open) : undefined}>
         <summary aria-label={t(language, 'photoInfo')}>{t(language, 'photoInfo')}</summary>
         <PhotoCredit spotId={spotId} image={image} language={language} compact showSourceLink />
       </details>
@@ -249,7 +262,7 @@ function nonNegativeMinutesFromInput(value: string) {
 function readSpots(): Spot[] {
   try {
     const stored = window.localStorage.getItem(spotStorageKey)
-    if (!stored) return defaultSpots.map((spot) => ({ ...spot, facilityInfo: emptyFacilityInfo() }))
+    if (!stored) return defaultSpots.map((spot) => ({ ...spot, facilityInfo: normalizeFacilityInfo(spot.facilityInfo) }))
 
     const parsed: unknown = JSON.parse(stored)
     if (!Array.isArray(parsed)) return defaultSpots
@@ -285,11 +298,17 @@ function readSpots(): Spot[] {
       marker: photoMigrationMarkerKey,
     }, photoMigrationInputJson, addressMigratedSpots, defaultSpots)
     const basicInfoMigrationInputJson = window.localStorage.getItem(spotStorageKey) ?? photoMigrationInputJson
-    return migrateStoredSpotBasicInfo(window.localStorage, {
+    const basicInfoMigratedSpots = migrateStoredSpotBasicInfo(window.localStorage, {
       spots: spotStorageKey,
       backup: basicInfoMigrationBackupKey,
       marker: basicInfoMigrationMarkerKey,
     }, basicInfoMigrationInputJson, photoMigratedSpots, defaultSpots)
+    const facilityInfoMigrationInputJson = window.localStorage.getItem(spotStorageKey) ?? basicInfoMigrationInputJson
+    return migrateStoredSpotFacilityInfo(window.localStorage, {
+      spots: spotStorageKey,
+      backup: facilityInfoMigrationBackupKey,
+      marker: facilityInfoMigrationMarkerKey,
+    }, facilityInfoMigrationInputJson, basicInfoMigratedSpots, defaultSpots)
   } catch {
     return defaultSpots
   }
@@ -437,6 +456,7 @@ function App() {
   const [keywordQuery, setKeywordQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(0)
+  const [detailDisclosures, setDetailDisclosures] = useState<DetailDisclosureState>(() => ({ ...closedDetailDisclosureState }))
   const swipeStartX = useRef<number | null>(null)
   const [showMorePairs, setShowMorePairs] = useState(false)
   const [spots, setSpots] = useState<Spot[]>(readSpots)
@@ -451,7 +471,7 @@ function App() {
   const favoriteSettingsButtonRef = useRef<HTMLButtonElement | null>(null)
   const [visitRecords, setVisitRecords] = useState<VisitRecord[]>(readVisitRecords)
   const [itineraryResult, setItineraryResult] = useState<ItineraryCalculation | null>(null)
-  const [initialScreen] = useState<AppScreen>(() => ({ view, searchSubmitted, selectedId, itinerarySearchOpen, scrollY: window.scrollY }))
+  const [initialScreen] = useState<AppScreen>(() => ({ view, searchSubmitted, selectedId, itinerarySearchOpen, scrollY: window.scrollY, detailDisclosures: { ...closedDetailDisclosureState } }))
   const lastHistoryScreenKey = useRef(appScreenKey(initialScreen))
   const previousSelectedId = useRef(selectedId)
   const suppressNextDetailScroll = useRef(false)
@@ -490,6 +510,7 @@ function App() {
       setSearchSubmitted(previousScreen.searchSubmitted)
       setSelectedId(previousScreen.selectedId)
       setItinerarySearchOpen(previousScreen.itinerarySearchOpen)
+      setDetailDisclosures(previousScreen.detailDisclosures)
       setSelectedPhotoIndex(0)
       setShowMorePairs(false)
       window.requestAnimationFrame(() => {
@@ -534,7 +555,7 @@ function App() {
   }, [language, favorites])
 
   useEffect(() => {
-    const nextScreen: AppScreen = { view, searchSubmitted, selectedId, itinerarySearchOpen, scrollY: window.scrollY }
+    const nextScreen: AppScreen = { view, searchSubmitted, selectedId, itinerarySearchOpen, scrollY: window.scrollY, detailDisclosures }
     const nextKey = appScreenKey(nextScreen)
     if (nextKey === lastHistoryScreenKey.current) return
 
@@ -542,7 +563,7 @@ function App() {
     const preservedState = typeof currentState === 'object' && currentState !== null ? currentState : {}
     window.history.pushState({ ...preservedState, yamaguchiPlusOne: nextScreen }, '')
     lastHistoryScreenKey.current = nextKey
-  }, [view, searchSubmitted, selectedId, itinerarySearchOpen])
+  }, [view, searchSubmitted, selectedId, itinerarySearchOpen, detailDisclosures])
 
   useEffect(() => {
     if (!focusResultsHeading) return
@@ -730,6 +751,7 @@ function App() {
     rememberCurrentScrollPosition()
     setSelectedId(spotId)
     setSelectedPhotoIndex(0)
+    setDetailDisclosures({ ...closedDetailDisclosureState })
     setShowMorePairs(false)
   }
 
@@ -749,7 +771,22 @@ function App() {
     const preservedState = typeof currentState === 'object' && currentState !== null ? currentState : {}
     window.history.replaceState({
       ...preservedState,
-      yamaguchiPlusOne: { ...currentScreen, scrollY: window.scrollY },
+      yamaguchiPlusOne: { ...currentScreen, scrollY: window.scrollY, detailDisclosures },
+    }, '')
+  }
+
+  function updateDetailDisclosure(key: DetailDisclosureKey, open: boolean) {
+    if (detailDisclosures[key] === open) return
+    const nextDisclosures = { ...detailDisclosures, [key]: open }
+    setDetailDisclosures(nextDisclosures)
+
+    const currentState = window.history.state
+    const currentScreen = readAppScreen(currentState)
+    if (!currentScreen || currentScreen.selectedId !== selectedId) return
+    const preservedState = typeof currentState === 'object' && currentState !== null ? currentState : {}
+    window.history.replaceState({
+      ...preservedState,
+      yamaguchiPlusOne: { ...currentScreen, scrollY: window.scrollY, detailDisclosures: nextDisclosures },
     }, '')
   }
 
@@ -1300,7 +1337,7 @@ function App() {
                   <Heart size={19} fill={favorites.includes(selectedSpot.id) ? 'currentColor' : 'none'} />
                 </button>
               </div>
-              {displayedPhoto && <PhotoInfoDisclosure spotId={selectedSpot.id} image={displayedPhoto} language={language} />}
+              {displayedPhoto && <PhotoInfoDisclosure spotId={selectedSpot.id} image={displayedPhoto} language={language} open={detailDisclosures.photo} onOpenChange={(open) => updateDetailDisclosure('photo', open)} />}
               {selectedPhotos.length > 1 && (
                 <div className="detail-gallery-thumbnails" aria-label={t(language, 'photoList')}>
                   {selectedPhotos.map((photo, index) => (
@@ -1332,6 +1369,7 @@ function App() {
                   const barriers = facilityDefinitions.filter(({ key, group }) => group === 'barrier' && facilityInfo[key].status === 'present')
                   const unconfirmedCount = facilityDefinitions.filter(({ key }) => facilityInfo[key].status === 'unconfirmed').length
                   const allUnconfirmed = unconfirmedCount === facilityDefinitions.length
+                  const facilityNotes = localizeFacilityNotes(language, facilityInfo.notes)
                   return (
                     <section className="facility-detail" aria-labelledby="facility-detail-title">
                       <h4 id="facility-detail-title">{t(language, 'facilityInfo')}</h4>
@@ -1346,9 +1384,9 @@ function App() {
                         </div>
                       ) : <p className="facility-none-positive">{t(language, 'noConfirmedFacility')}</p>}
                       {barriers.length > 0 && <p className="facility-barrier-warning"><TriangleAlert size={18} aria-hidden="true" /><span><strong>{t(language, 'mobilityCaution')}</strong>{barriers.map(({ key, label }) => facilityLabel(language, key, label)).join(language === 'en' ? ', ' : '・')}{t(language, 'hasBarrier')}</span></p>}
-                      {facilityInfo.notes.trim() && <p className="facility-notes"><TriangleAlert size={17} aria-hidden="true" /><span><strong>{t(language, 'safetyNote')}</strong>{facilityInfo.notes}</span></p>}
+                      {facilityNotes.trim() && <p className="facility-notes"><TriangleAlert size={17} aria-hidden="true" /><span><strong>{t(language, 'safetyNote')}</strong>{facilityNotes}</span></p>}
                       {unconfirmedCount > 0 && !allUnconfirmed && <p className="facility-unknown-note"><CircleHelp size={15} aria-hidden="true" />{t(language, 'unconfirmedItems')}</p>}
-                      <details className="facility-more-details">
+                      <details className="facility-more-details" open={detailDisclosures.facility} onToggle={(event) => updateDetailDisclosure('facility', event.currentTarget.open)}>
                         <summary><span>{t(language, 'facilityDetails')}</span><ChevronDown className="facility-chevron-closed" size={18} aria-hidden="true" /><ChevronUp className="facility-chevron-open" size={18} aria-hidden="true" /></summary>
                         <p className="facility-detail-note">{t(language, 'unconfirmedMeaning')}</p>
                         {(['support', 'barrier'] as const).map((group) => (
@@ -1363,12 +1401,12 @@ function App() {
                             </div>
                           </div>
                         ))}
-                        {facilityInfo.notes.trim() && <p className="facility-notes facility-notes-expanded">{t(language, 'notes')}{facilityInfo.notes}</p>}
+                        {facilityNotes.trim() && <p className="facility-notes facility-notes-expanded">{t(language, 'notes')}{facilityNotes}</p>}
                       </details>
                     </section>
                   )
                 })()}
-                <SpotSourceDetails infoSource={selectedDisplaySpot?.infoSource} language={language} />
+                <SpotSourceDetails infoSource={selectedDisplaySpot?.infoSource} language={language} open={detailDisclosures.source} onOpenChange={(open) => updateDetailDisclosure('source', open)} />
                 <p className="verification-note">
                   {t(language, 'sourceDisclaimer')}{language === 'en' && <><br />{t(language, 'originalLanguageNote')}</>}
                 </p>

@@ -185,3 +185,10 @@ export function localizeText(language: Language, value: string): string {
   } as Record<string, string>)[value]
   return translated ?? value
 }
+
+export function localizeFacilityNotes(language: Language, value: string): string {
+  const bilingualNote = value.match(/^【日本語】([\s\S]*?)\r?\n【English】([\s\S]*)$/)
+  if (!bilingualNote) return value.replace(/(^|\r?\n)【(?:日本語|English)】[ \t]*/g, '$1')
+  const localized = language === 'en' ? bilingualNote[2] : bilingualNote[1]
+  return localized.trim() || value.replace(/(^|\r?\n)【(?:日本語|English)】[ \t]*/g, '$1')
+}
